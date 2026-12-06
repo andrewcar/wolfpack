@@ -4,7 +4,7 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (26).
+- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (27).
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
 - `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (2).
 - `addons/storage/wolf-addon-storage-manifest.json` — the optional storage add-on (keeps the shared bot computer tidy, and optionally the owner's connected computers and drives), version 1.0.0 (2).
@@ -51,6 +51,8 @@ Options: "Install the storage add-on" (recommended) and "Not now". The install f
 ## Asking Wolf for help
 
 Saying "help" to Wolf brings up one card with four options: "Put out a fire", "Sort out bots stepping on each other", "Install an add-on" (which opens a pick-list of add-ons), and "See how things are going". Every next step is a card too.
+
+A new install starts the same way: Wolf says, "I'm Wolf. I keep your bots out of each other's way." He then sends that help card. He does not count the pack or ask setup questions until a job needs them. "See how things are going" is the path that runs the roster.
 
 ## License
 
