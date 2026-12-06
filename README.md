@@ -4,8 +4,10 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (25).
+- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (26).
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
+- `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (2).
+- `addons/storage/wolf-addon-storage-manifest.json` — the optional storage add-on (keeps the shared bot computer tidy, and optionally the owner's connected computers and drives), version 1.0.0 (2).
 
 ## Raw links
 
@@ -13,10 +15,12 @@ Use these `raw.githubusercontent.com` links directly. A github.com page or blob 
 
 - Core: https://raw.githubusercontent.com/andrewcar/wolfpack/main/wolf-core-manifest.json
 - Move add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/move/wolf-addon-move-manifest.json
+- Newspaper add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/newspaper/wolf-addon-newspaper-manifest.json
+- Storage add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/storage/wolf-addon-storage-manifest.json
 
 ## How a new Wolf finds updates
 
-A new Wolf ships with a built-in watch line pointing at the core raw link above. The update check fetches that one https link, compares versions, runs a border check, and applies listed skills only after the owner taps Apply. Skills the manifest does not list are left alone, so an installed add-on is never deleted by a core update. The core and the move add-on are separate watch records and never share a check.
+A new Wolf ships with a built-in watch line pointing at the core raw link above. The update check fetches that one https link, compares versions, runs a border check, and applies listed skills only after the owner taps Apply. Skills the manifest does not list are left alone, so an installed add-on is never deleted by a core update. The core and each add-on are separate watch records and never share a check.
 
 ## How the move add-on is installed
 
@@ -27,6 +31,26 @@ The move add-on is not part of the core template. When the owner asks to move th
 Options: "Install the move add-on" (recommended) and "Not now".
 
 On "Install the move add-on", Wolf fetches only the move add-on raw link above, runs the same border check the update skill uses, reports it in one line, and, if the check is clean, saves the `wolf-move` skill, records a watch line for this add-on, says "The move add-on is installed.", and continues the move request. If the check flags a risk, it stops and does not install. If the fetch fails, it stops and gives that same raw link. Later updates to an installed add-on use the same apply-or-skip card as core.
+
+## How the newspaper add-on is installed
+
+The newspaper add-on works the same way. When the owner asks for a daily paper and the add-on is not installed, Wolf sends one card:
+
+> A daily paper needs the newspaper add-on, which isn't installed.
+
+Options: "Install the newspaper add-on" (recommended) and "Not now". The install fetches only the newspaper add-on raw link above and runs the same border check. If the owner simply asks Wolf to install it, that ask is the yes: Wolf installs it and goes straight into its setup cards. One paper at a time is the default: if another bot already runs a daily paper, Wolf asks whether to replace that paper or run alongside it, with no option recommended. Wolf never pauses another bot's paper; on replace, the owner pauses it in that bot's own chat. The daily routine is turned on only after the owner says yes on a card.
+
+## How the storage add-on is installed
+
+The storage add-on works the same way. When the owner asks about disk space or leftover files and the add-on is not installed, Wolf sends one card:
+
+> Disk space or leftover files need the storage add-on, which isn't installed.
+
+Options: "Install the storage add-on" (recommended) and "Not now". The install fetches only the storage add-on raw link above and runs the same border check. Setup maps the shared bot computer read-only. Deletions and moves are proposed on cards that name the exact paths and sizes, and nothing is deleted or moved without the owner's yes. After the first scan, if any of the owner's computers is connected, Wolf offers a read-only check of it and its drives; that part stays off until the owner turns it on. A weekly scan is offered on its own card and created paused.
+
+## Asking Wolf for help
+
+Saying "help" to Wolf brings up one card with four options: "Put out a fire", "Sort out bots stepping on each other", "Install an add-on" (which opens a pick-list of add-ons), and "See how things are going". Every next step is a card too.
 
 ## License
 
