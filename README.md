@@ -4,10 +4,11 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (29).
+- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (30).
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
-- `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (2).
+- `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (3).
 - `addons/storage/wolf-addon-storage-manifest.json` — the optional storage add-on (keeps the shared bot computer tidy, and optionally the owner's connected computers and drives), version 1.0.0 (2).
+- `addons/podcast/wolf-addon-podcast-manifest.json` — the optional podcast add-on (a short audio show about the owner's week or day, in ElevenLabs voices with a built-in voice note as the fallback), version 1.0.0 (5).
 
 ## Raw links
 
@@ -17,6 +18,7 @@ Use these `raw.githubusercontent.com` links directly. A github.com page or blob 
 - Move add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/move/wolf-addon-move-manifest.json
 - Newspaper add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/newspaper/wolf-addon-newspaper-manifest.json
 - Storage add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/storage/wolf-addon-storage-manifest.json
+- Podcast add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/podcast/wolf-addon-podcast-manifest.json
 
 ## How a new Wolf finds updates
 
@@ -47,6 +49,14 @@ The storage add-on works the same way. When the owner asks about disk space or l
 > Disk space or leftover files need the storage add-on, which isn't installed.
 
 Options: "Install the storage add-on" (recommended) and "Not now". The install fetches only the storage add-on raw link above and runs the same border check. Setup maps the shared bot computer read-only. Deletions and moves are proposed on cards that name the exact paths and sizes, and nothing is deleted or moved without the owner's yes. After the first scan, if any of the owner's computers is connected, Wolf offers a read-only check of it and its drives; that part stays off until the owner turns it on. A weekly scan is offered on its own card and created paused.
+
+## How the podcast add-on is installed
+
+The podcast add-on works the same way. When the owner asks for an audio show and the add-on is not installed, Wolf sends one card:
+
+> An audio show needs the podcast add-on, which isn't installed.
+
+Options: "Install the podcast add-on" (recommended) and "Not now". The install fetches only the podcast add-on raw link above and runs the same border check. Setup asks, in order: how often (Weekly, recommended, noting the lowest ElevenLabs plan that covers a weekly show; Daily; or a built-in voice note with no key), then how long (about 2, 4, or 6 minutes, default 4). A daily show gets a second card: the $22 Creator plan, or pay-as-you-go (recommended). ElevenLabs needs the owner's own account and key. The key is requested through the app's masked secret request and saved as the env var `ELEVENLABS_API_KEY`; it never appears in the template, the manifest, memory, or chat. Each episode is generated on the bot's computer through the ElevenLabs text-to-speech API and sent as an MP3 attachment. If the key is missing or a call fails, that episode is sent as the built-in voice note instead, with one line saying so. The show's routines are created paused and turned on only after the owner says yes on a card.
 
 ## Asking Wolf for help
 
