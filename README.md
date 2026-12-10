@@ -4,11 +4,13 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (32).
+- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (33).
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
 - `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (4).
 - `addons/storage/wolf-addon-storage-manifest.json` — the optional storage add-on (keeps the shared bot computer tidy, and optionally the owner's connected computers and drives), version 1.0.0 (2).
 - `addons/podcast/wolf-addon-podcast-manifest.json` — the optional podcast add-on (a short audio show about the owner's week or day, in ElevenLabs voices with a built-in voice note as the fallback), version 1.0.0 (5).
+- `addons/link/wolf-addon-link-manifest.json` — the optional link add-on (links any bot in the pack, or Wolf himself, to a bot on another account, the owner's own or someone else's), version 1.0.0 (1).
+- `addons/link/kit/` — the pinned pairing-kit files the link add-on installs on an owner's yes (seven files; the add-on lists each file's sha256).
 
 ## Raw links
 
@@ -19,6 +21,7 @@ Use these `raw.githubusercontent.com` links directly. A github.com page or blob 
 - Newspaper add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/newspaper/wolf-addon-newspaper-manifest.json
 - Storage add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/storage/wolf-addon-storage-manifest.json
 - Podcast add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/podcast/wolf-addon-podcast-manifest.json
+- Link add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/link/wolf-addon-link-manifest.json
 
 ## How a new Wolf finds updates
 
@@ -57,6 +60,14 @@ The podcast add-on works the same way. When the owner asks for an audio show and
 > An audio show needs the podcast add-on, which isn't installed.
 
 Options: "Install the podcast add-on" (recommended) and "Not now". The install fetches only the podcast add-on raw link above and runs the same border check. Setup asks, in order: how often (Weekly, recommended, noting the lowest ElevenLabs plan that covers a weekly show; Daily; or a built-in voice note with no key), then how long (about 2, 4, or 6 minutes, default 4). A daily show gets a second card: the $22 Creator plan, or pay-as-you-go (recommended). ElevenLabs needs the owner's own account and key. The key is requested through the app's masked secret request and saved as the env var `ELEVENLABS_API_KEY`; it never appears in the template, the manifest, memory, or chat. Each episode is generated on the bot's computer through the ElevenLabs text-to-speech API and sent as an MP3 attachment. If the key is missing or a call fails, that episode is sent as the built-in voice note instead, with one line saying so. The show's routines are created paused and turned on only after the owner says yes on a card.
+
+## How the link add-on is installed
+
+The link add-on works the same way. When the owner asks to link a bot to a bot on another account and the add-on is not installed, Wolf sends one card:
+
+> Linking to another account needs the link add-on, which isn't installed.
+
+Options: "Install the link add-on" (recommended) and "Not now". The install fetches only the link add-on raw link above and runs the same border check. The add-on itself carries no code. Linking can be applied to any bot in the pack, or to Wolf himself, and the other side can be the owner's own other account or someone else's bot. Each link is held by the bot it belongs to. Wolf holds only his own; for any other bot, Wolf prepares the link folder and a hand-over note, the owner finishes in that bot's own chat, and Wolf records the link as unconfirmed until it shows active. Each link is one connection and one card per step. If the pairing kit is not on the bot computer, Wolf asks on a card before fetching its seven files from `addons/link/kit/` and checks each file's sha256 against the table in the add-on before keeping it; a second card covers installing the kit's Python packages. Pairing is a mutual scan: each side shows a short-lived QR and scans the other's, and a link counts only after both scans. Messages are signed and are only the owner's exact words after a confirming card. Wolf drafts a note to the other person for the owner to edit and send himself; Wolf never sends it. Receivers are created off and turned on on the owner's yes, and Wolf never pauses or deletes one.
 
 ## Asking Wolf for help
 

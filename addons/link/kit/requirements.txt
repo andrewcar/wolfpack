@@ -1,0 +1,4 @@
+qrcode
+pillow
+pillow-heif
+opencv-python-headless
