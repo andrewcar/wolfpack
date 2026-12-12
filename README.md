@@ -4,7 +4,8 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (34).
+- `wolf-core-release.json` — the pointer to the latest core release, version 1.0.0 (35). The release itself is in `core/releases/1.0.0-35/` (see In-place updates).
+- `wolf-core-manifest.json` — the eight core skills in the older single-file format, frozen at version 1.0.0 (34) for older installs.
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
 - `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (4).
 - `addons/storage/wolf-addon-storage-manifest.json` — the optional storage add-on (keeps the shared bot computer tidy, and optionally the owner's connected computers and drives), version 1.0.0 (2).
@@ -16,7 +17,8 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 Use these `raw.githubusercontent.com` links directly. A github.com page or blob link redirects to another host and will fail the update check.
 
-- Core: https://raw.githubusercontent.com/andrewcar/wolfpack/main/wolf-core-manifest.json
+- Core: https://raw.githubusercontent.com/andrewcar/wolfpack/main/wolf-core-release.json
+- Core, older installs (1.0.0 (34) and earlier): https://raw.githubusercontent.com/andrewcar/wolfpack/main/wolf-core-manifest.json
 - Move add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/move/wolf-addon-move-manifest.json
 - Newspaper add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/newspaper/wolf-addon-newspaper-manifest.json
 - Storage add-on: https://raw.githubusercontent.com/andrewcar/wolfpack/main/addons/storage/wolf-addon-storage-manifest.json
@@ -25,7 +27,7 @@ Use these `raw.githubusercontent.com` links directly. A github.com page or blob 
 
 ## How a new Wolf finds updates
 
-A new Wolf ships with a built-in watch line pointing at the core raw link above. The update check fetches that one https link, compares versions, runs a border check, and applies listed skills only after the owner taps Apply. Skills the manifest does not list are left alone, so an installed add-on is never deleted by a core update. The core and each add-on are separate watch records and never share a check.
+A new Wolf ships with a built-in watch line pointing at the core raw link above. The update check fetches that one https link, then the release index it names, checks the index's size and sha256, compares versions, runs a border check, and applies listed skills only after the owner taps Apply. Skills the manifest does not list are left alone, so an installed add-on is never deleted by a core update. The core and each add-on are separate watch records and never share a check.
 
 ## How the move add-on is installed
 
@@ -67,7 +69,27 @@ The link add-on works the same way. When the owner asks to link a bot to a bot o
 
 > Linking to another account needs the link add-on, which isn't installed.
 
-Options: "Install the link add-on" (recommended) and "Not now". The install fetches only the link add-on raw link above and runs the same border check. The add-on itself carries no code. Linking can be applied to any bot in the pack, or to Wolf himself, and the other side can be the owner's own other account or someone else's bot. Each link is held by the bot it belongs to. Wolf holds only his own; for any other bot, Wolf prepares the link folder and a hand-over note, the owner finishes in that bot's own chat, and Wolf records the link as unconfirmed until it shows active. Each link is one connection and one card per step. If the pairing kit is not on the bot computer, Wolf asks on a card before fetching its seven files from `addons/link/kit/` and checks each file's sha256 against the table in the add-on before keeping it; a second card covers installing the kit's Python packages. Pairing is a mutual scan: each side shows a short-lived QR and scans the other's, and a link counts only after both scans. Messages are signed and are only the owner's exact words after a confirming card. Wolf drafts a note to the other person for the owner to edit and send himself; Wolf never sends it. Receivers are created off and turned on on the owner's yes, and Wolf never pauses or deletes one.
+Options: "Install the link add-on" (recommended) and "Not now". The install fetches only the link add-on raw link above and runs the same border check. The add-on itself carries no code. Linking can be applied to any bot in the pack, or to Wolf himself, and the other side can be the owner's own other account or someone else's bot. Each link is held by the bot it belongs to. Wolf holds only his own; for any other bot, Wolf prepares the link folder and a hand-over note, the owner finishes in that bot's own chat, and Wolf records the link as unconfirmed until it shows active. Each link is one connection and one card per step. If the pairing kit is not on the bot computer, Wolf asks on a card before fetching its seven files from `addons/link/kit/` and checks each file's sha256 against the table in the add-on before keeping it (the add-on's own skill is written the same checked way, through the kernel); a second card covers installing the kit's Python packages. Pairing is a mutual scan: each side shows a short-lived QR and scans the other's, and a link counts only after both scans. Messages are signed and are only the owner's exact words after a confirming card. Wolf drafts a note to the other person for the owner to edit and send himself; Wolf never sends it. Receivers are created off and turned on on the owner's yes, and Wolf never pauses or deletes one.
+
+## In-place updates (from core 1.0.0 (35))
+
+From core 1.0.0 (35) on, an installed Wolf updates himself in place. No reinstall, and no second Wolf to retire.
+
+- **What the template ships:** nine small skills. Eight are pointers named after the core skills (`wolf-router`, `wolf-wake`, and so on), and one is `wolf-bootstrap`, the kernel. Template skills are read-only, so they hold almost nothing that ever needs changing.
+- **First wake:** `wolf-bootstrap` downloads the release the template was built from, checks every file's size and sha256 against a pin inside the template, and saves Wolf's own editable copies (`wolf-live-router`, `wolf-live-wake`, and so on) for this bot only. Nothing is asked, because this is the version the owner just installed.
+- **Every later update** is one card in Wolf's chat that shows the version, a one-line changelog, and the first 12 characters of the release index's sha256. Nothing changes until the owner taps Apply. Then the kernel downloads every file, checks every checksum, backs up the current copies, writes the new ones (the router last), reads each one back, runs a smoke test, and puts everything back on its own if any step fails. Wolf keeps the two most recent earlier versions, so "roll back" works.
+- **Checking for updates** happens only when the owner asks, or weekly if the owner says yes to the weekly-check card. That routine is created paused and turned on only on that yes.
+- **If a copy breaks,** Wolf repairs it from his backup or from the same release folder, and says one line. If he can't, the pointers keep him in a safe, read-only mode with one "Repair now?" card.
+- **Add-ons** are written through the same kernel, with a sha256 and size per skill in each add-on manifest.
+- **Older installs** (core 1.0.0 (34) and earlier) need one last fresh install of the Wolf template to get onto this path. After that, no more reinstalls.
+
+### Release files
+
+- `wolf-core-release.json`: a pointer to the latest release (version, changelog, kernel numbers, and the sha256 and size of that release's index).
+- `core/releases/<version>/release.json`: the index. Each core skill's live id, path, size, sha256, and description, plus the write order. A release folder never changes once published.
+- `core/src/`: the source of each core skill. `core/kernel/`: the kernel and the pointers' shared safe mode. `template/`: the nine template skills and the memory line the template ships, all generated.
+- `tools/build_release.py` generates every release file, the pointer, the template skills, and the add-on checksums. `tools/scan.py` runs the leak, ID, and old-word scans. `tests/` holds the scenario suites.
+- `wolf-core-manifest.json` stays at 1.0.0 (34) for older installs, which can't apply the new layout in place.
 
 ## Asking Wolf for help
 
