@@ -4,12 +4,12 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (33).
+- `wolf-core-manifest.json` — the eight core skills (router, updates, intake, roster, getting-started, council, wake, and persona), version 1.0.0 (34).
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
 - `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (4).
 - `addons/storage/wolf-addon-storage-manifest.json` — the optional storage add-on (keeps the shared bot computer tidy, and optionally the owner's connected computers and drives), version 1.0.0 (2).
 - `addons/podcast/wolf-addon-podcast-manifest.json` — the optional podcast add-on (a short audio show about the owner's week or day, in ElevenLabs voices with a built-in voice note as the fallback), version 1.0.0 (5).
-- `addons/link/wolf-addon-link-manifest.json` — the optional link add-on (links any bot in the pack, or Wolf himself, to a bot on another account, the owner's own or someone else's), version 1.0.0 (1).
+- `addons/link/wolf-addon-link-manifest.json` — the optional link add-on (links any bot in the pack, or Wolf himself, to a bot on another account, the owner's own or someone else's), version 1.0.0 (2).
 - `addons/link/kit/` — the pinned pairing-kit files the link add-on installs on an owner's yes (seven files; the add-on lists each file's sha256).
 
 ## Raw links
