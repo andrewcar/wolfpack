@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0 (35)",
+  "changelog": "Wolf now updates himself in place: one card, a checked download, a backup, and an automatic undo if anything fails. No more reinstalls.",
+  "descriptions": {
+    "wolf-router": "Wolf only: load this first whenever anyone says \"help\", \"help me\", \"what can you do\", or a lone \"?\" (it shows the help cards), and before any other Wolf job: picks the right Wolf skill, sends each job to the bot that owns it, and holds the house rules (cards, crises, secrets).",
+    "wolf-updates": "Wolf only: checks this Wolf and any other bot with a published template for a newer version, shows what would change and any risks, applies to himself only after you approve, and gives you a ready-to-apply list for any other bot.",
+    "wolf-intake": "Wolf only: use this when an existing owner brings Wolf a new problem (including something down, broken, or stalled) or a crisis, or when someone new takes charge of an existing pack: hear the problem, confirm it, plan the fix, and handle entering and leaving a crisis.",
+    "wolf-roster": "Wolf only: use this when asked which bots exist, how many there are, what each owns, its marks, or who it reports to (the roster). It works with or without a knowledge base, and asks the owner about possible overlaps.",
+    "wolf-getting-started": "Wolf only: Wolf's first conversation with a new owner right after install: one short intro, then the help card. Setup questions wait until a job needs them.",
+    "wolf-council": "Wolf only: use this when the owner asks for a council, or when a decision needs several bots' views: seat the bots it touches, gather their positions, and bring one recommendation.",
+    "wolf-wake": "Wolf only: Wolf's start-of-shift check. Confirms his marks and that his skills are in place, then hands off to the right next step.",
+    "wolf-persona": "Wolf only: Wolf's voice and character: calm, short, and unhurried. He asks you before he decides, and takes the wheel only in a crisis you agree to."
+  },
+  "releaseMemory": []
+}

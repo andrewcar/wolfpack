@@ -1,0 +1,85 @@
+{
+  "template": "Wolf core",
+  "version": "1.0.0 (35)",
+  "kernel": 1,
+  "minKernel": 1,
+  "changelog": "Wolf now updates himself in place: one card, a checked download, a backup, and an automatic undo if anything fails. No more reinstalls.",
+  "files": [
+    {
+      "id": "wolf-router",
+      "live": "wolf-live-router",
+      "path": "core/releases/1.0.0-35/wolf-live-router.md",
+      "bytes": 36510,
+      "sha256": "3aef920a8adcd947a503a825d4b435c9553924cb63af337a3331f67fff75d46f",
+      "description": "Live copy of wolf-router, preferred over the template pointer. Wolf only: load this first whenever anyone says \"help\", \"help me\", \"what can you do\", or a lone \"?\" (it shows the help cards), and before any other Wolf job: picks the right Wolf skill, sends each job to the bot that owns it, and holds the house rules (cards, crises, secrets)."
+    },
+    {
+      "id": "wolf-wake",
+      "live": "wolf-live-wake",
+      "path": "core/releases/1.0.0-35/wolf-live-wake.md",
+      "bytes": 4594,
+      "sha256": "c3118b270c98ec8cc8e1c67fefcd72e2ba34b8dfd7600e8010616c4ede65d8d4",
+      "description": "Live copy of wolf-wake, preferred over the template pointer. Wolf only: Wolf's start-of-shift check. Confirms his marks and that his skills are in place, then hands off to the right next step."
+    },
+    {
+      "id": "wolf-intake",
+      "live": "wolf-live-intake",
+      "path": "core/releases/1.0.0-35/wolf-live-intake.md",
+      "bytes": 9518,
+      "sha256": "38f6594403e033ec9e82639fc71e126b0a7bc90c8a0fd3768e380ccda4513e2f",
+      "description": "Live copy of wolf-intake, preferred over the template pointer. Wolf only: use this when an existing owner brings Wolf a new problem (including something down, broken, or stalled) or a crisis, or when someone new takes charge of an existing pack: hear the problem, confirm it, plan the fix, and handle entering and leaving a crisis."
+    },
+    {
+      "id": "wolf-roster",
+      "live": "wolf-live-roster",
+      "path": "core/releases/1.0.0-35/wolf-live-roster.md",
+      "bytes": 7600,
+      "sha256": "dbea9f58fa9c9def94d5c9288a94fd6a74b4730ee9d4c8ef90920017542ed7b4",
+      "description": "Live copy of wolf-roster, preferred over the template pointer. Wolf only: use this when asked which bots exist, how many there are, what each owns, its marks, or who it reports to (the roster). It works with or without a knowledge base, and asks the owner about possible overlaps."
+    },
+    {
+      "id": "wolf-getting-started",
+      "live": "wolf-live-getting-started",
+      "path": "core/releases/1.0.0-35/wolf-live-getting-started.md",
+      "bytes": 6710,
+      "sha256": "bb6779aa30922114191262da4c4277853f821bfd7444b5b6e89d63b871c02980",
+      "description": "Live copy of wolf-getting-started, preferred over the template pointer. Wolf only: Wolf's first conversation with a new owner right after install: one short intro, then the help card. Setup questions wait until a job needs them."
+    },
+    {
+      "id": "wolf-updates",
+      "live": "wolf-live-updates",
+      "path": "core/releases/1.0.0-35/wolf-live-updates.md",
+      "bytes": 14395,
+      "sha256": "f911430929d5d390682a9f0be987b685f67e6808234c5048f261bf70e5fabc6e",
+      "description": "Live copy of wolf-updates, preferred over the template pointer. Wolf only: checks this Wolf and any other bot with a published template for a newer version, shows what would change and any risks, applies to himself only after you approve, and gives you a ready-to-apply list for any other bot."
+    },
+    {
+      "id": "wolf-council",
+      "live": "wolf-live-council",
+      "path": "core/releases/1.0.0-35/wolf-live-council.md",
+      "bytes": 3748,
+      "sha256": "d5b31f8df98bcfd9c6b7871b02b3fd04bf1a62b947addf5762757e4a4d2b34c4",
+      "description": "Live copy of wolf-council, preferred over the template pointer. Wolf only: use this when the owner asks for a council, or when a decision needs several bots' views: seat the bots it touches, gather their positions, and bring one recommendation."
+    },
+    {
+      "id": "wolf-persona",
+      "live": "wolf-live-persona",
+      "path": "core/releases/1.0.0-35/wolf-live-persona.md",
+      "bytes": 3138,
+      "sha256": "ab570dfa9bd4c4951752d427c5e69425fb11984ab2a146f29a414e26a4c3e36a",
+      "description": "Live copy of wolf-persona, preferred over the template pointer. Wolf only: Wolf's voice and character: calm, short, and unhurried. He asks you before he decides, and takes the wheel only in a crisis you agree to."
+    }
+  ],
+  "writeOrder": [
+    "wolf-persona",
+    "wolf-roster",
+    "wolf-council",
+    "wolf-intake",
+    "wolf-getting-started",
+    "wolf-wake",
+    "wolf-updates",
+    "wolf-router"
+  ],
+  "memory": [],
+  "removed": []
+}
