@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Desk-check suites: each scenario step must be backed by text the bot will actually read.
+A step passes when every quoted anchor is present in the named shipped file."""
+import os, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REL = "core/releases/1.0.0-35/"
+K = "template/skills/wolf-bootstrap/SKILL.md"
+def P(n): return "template/skills/%s/SKILL.md" % n
+R, U, W = REL + "wolf-live-router.md", REL + "wolf-live-updates.md", REL + "wolf-live-wake.md"
+G = REL + "wolf-live-getting-started.md"
+SUITES = {
+ "Bootstrap first wake": [
+  ("wake pointer forwards to its live copy, Repair writes it on first wake", P("wolf-wake"), ["Load `wolf-live-wake` with the Skill tool", "on a first-ever wake, that writes the live copies"]),
+  ("live wake runs the kernel check first", W, ["first load wolf-bootstrap and run its Wake check"]),
+  ("no live core means Materialize", K, ["No live core means Materialize"]),
+  ("index checked against the install pin", K, ["install pin: Wolf core 1.0.0 (35) | release core/releases/1.0.0-35/release.json", "check its sha256 equals the pin's"]),
+  ("router written last", K, ["(the router is always last)"]),
+  ("bot scope only", K, ['UpdateSkill with scope "bot"', "Never write at user or shared scope"]),
+  ("silent on success", K, ["say nothing to the owner: this is the version they installed"]),
+  ("state folder per bot", K, ["/workspace/wolf-core/<this bot's own id>/", "never a shared path"]),
+  ("getting-started still sends intro + help card", G, ["I'm Wolf. I keep your bots out of each other's way.", "wolf-router, Help"]),
+  ("offline first wake: quiet retry, card after three", K, ["Retry quietly at the next wake", "After the third failed try"]),
+ ],
+ "Update N to N+1": [
+  ("updates watch the release pointer", U, ["main/wolf-core-release.json"]),
+  ("pointer -> index sha/size check", U, ["check the index's size and sha256 against the pointer"]),
+  ("border check covers every file", U, ["- **Files:** for `Wolf core`, every index entry's size and sha256 must match"]),
+  ("one card with index sha", U, ["Index <first 12 hex of the index sha256>. Apply this update?", "Apply this update"]),
+  ("nothing without the tap", U, ["Nothing changes without the owner's tap"]),
+  ("apply goes to the kernel", U, ["load wolf-bootstrap and run Apply"]),
+  ("kernel: card sha must still match", K, ["the index sha still equals the one on the card"]),
+  ("kernel: snapshot before write, keep two", K, ["Snapshot:", "Keep only the two newest core backup folders"]),
+  ("kernel: owner's notes kept", K, ["that section unchanged"]),
+  ("kernel: smoke test then commit", K, ["## Smoke test", "Applied Wolf core <version>."]),
+  ("weekly check opt-in, created paused", U, ['create a routine named "Wolf updates" paused', "Wolf starts with no routines"]),
+  ("old v10 record gets the fresh-install line, no Apply", U, ["that is an older install", "offer no Apply"]),
+ ],
+ "Failed write mid-update rolls back": [
+  ("journal tracks the in-flight skill", K, ["Set `writing` to a skill's name just before writing it", "a write can land even when its read-back fails"]),
+  ("any failure in write or smoke rolls back", K, ["**Any failure in 4 or 5:** Roll back now"]),
+  ("rollback restores in-flight + done, reverse order", K, ["restore the skill named in the journal's `writing` (if any) and then every skill in its `done` list, in reverse order"]),
+  ("never-landed write left alone", K, ["that write never landed"]),
+  ("owner card after rollback", K, ["The update didn't finish, so I put <old version> back. Try again?"]),
+  ("checksum mismatch: nothing written", K, ["One mismatch anywhere stops the whole run before any write"]),
+  ("interrupted run: next wake rolls back, never forward", K, ["A journal is present (an interrupted run)", "Never finish a half-done update forward"]),
+ ],
+ "Broken live copy -> safe mode": [
+  ("pointer: missing/unstamped -> Repair", P("wolf-router"), ["doesn't start with a `wolf-core` stamp line, load `wolf-bootstrap` and run Repair"]),
+  ("pointer: Repair fails -> Safe mode", P("wolf-router"), ["If Repair can't finish, follow Safe mode."]),
+  ("safe mode: read-only, no improvising", P("wolf-router"), ["Never improvise this skill's job", "Do only read-only things"]),
+  ("safe mode: one repair card that can repair", P("wolf-router"), ['"My Wolf skills need a repair. Repair now?"', '"Repair now" (recommended)', "run Repair"]),
+  ("safe mode in all eight pointers", None, None),
+  ("safe mode: routines deferred", P("wolf-intake"), ["A routine that fires in safe mode doesn't run"]),
+  ("repair puts back the installed version only", K, ["they never move to a newer one"]),
+  ("router: Repair before the reinstall card", R, ["load wolf-bootstrap and run Repair first"]),
+ ],
+ "help routing": [
+  ("router pointer keeps the help trigger", P("wolf-router"), ['whenever anyone says \\"help\\"']),
+  ("pointer forwards to live router", P("wolf-router"), ["Load `wolf-live-router` with the Skill tool and follow only it"]),
+  ("live router has the help card", R, ["## Help", "Put out a fire", "Sort out bots stepping on each other", "Install an add-on", "See how things are going"]),
+  ("live copies explained; plain names still used", R, ["the template's `wolf-<name>` skills only point to them"]),
+  ("live description also triggers on help", REL + "release.json", ["Live copy of wolf-router, preferred over the template pointer."]),
+ ],
+ "Version answer": [
+  ("router row", R, ["| The owner asks which version Wolf is, what version he's on, or what's new in Wolf | wolf-updates, Version question |"]),
+  ("two-line answer", U, ['"Wolf core <version>." then "New: <the `new:` text from that line>."']),
+  ("no card, no fetch", U, ["No card, no fetch."]),
+  ("what's new saved at commit", K, ["new: <changelog, up to 140 characters>"]),
+  ("mismatch -> Repair first", U, ["If the stamps disagree with memory, run wolf-bootstrap, Repair first"]),
+ ],
+ "Add-ons through the same writer": [
+  ("router install saves through the kernel", R, ["through wolf-bootstrap, Add-on write"]),
+  ("kernel requires sha256 + bytes", K, ["Every listed skill needs `sha256` and `bytes`"]),
+  ("updates: add-on apply via kernel", U, ["or Add-on write for a"]),
+ ],
+ "Rollback on request": [
+  ("router row", R, ["wolf-updates, Rollback"]),
+  ("card", U, ['"Go back to Wolf core <prev>?"', "Wolf keeps the two most recent earlier versions"]),
+  ("kernel restores router first, sets skipped", K, ["the router first, each verified", "set `skipped <the version you left>`"]),
+ ],
+}
+def main():
+    total = ok_all = 0; out = []
+    for suite, steps in SUITES.items():
+        ok = 0
+        for name, path, anchors in steps:
+            if path is None:  # all eight pointers carry the same safe mode
+                safe = open(os.path.join(ROOT, "core/kernel/pointer-safe-mode.md")).read()
+                good = all(safe in open(os.path.join(ROOT, P(n))).read() for n in ["wolf-router","wolf-wake","wolf-intake","wolf-roster","wolf-getting-started","wolf-updates","wolf-council","wolf-persona"])
+            else:
+                text = open(os.path.join(ROOT, path)).read()
+                missing = [a for a in anchors if a not in text]
+                good = not missing
+            ok += good
+            if not good: out.append("  FAIL %s: %s" % (name, missing if path else "safe mode"))
+        out.insert(len(out) - sum(1 for _ in []), "")
+        out.append("%s: %d/%d" % (suite, ok, len(steps)))
+        total += len(steps); ok_all += ok
+    out.append("TOTAL %d/%d" % (ok_all, total))
+    print("\n".join(l for l in out if l))
+    return 0 if ok_all == total else 1
+if __name__ == "__main__":
+    sys.exit(main())
