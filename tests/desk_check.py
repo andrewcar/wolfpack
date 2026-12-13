@@ -2,13 +2,18 @@
 """Desk-check suites: each scenario step must be backed by text the bot will actually read.
 A step passes when every quoted anchor is present in the named shipped file."""
 import os, sys
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("WOLF_DESK_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import json
+META = json.load(open(os.path.join(ROOT, "core/meta.json")))
+IDROOT = META.get("idRoot", "wolf-"); BASE = META.get("baseLink", "https://raw.githubusercontent.com/andrewcar/wolfpack/main/")
+PROD_BASE = "https://raw.githubusercontent.com/andrewcar/wolfpack/main/"
+def sub(a): return a.replace("wolf-live-", IDROOT + "live-").replace(PROD_BASE, BASE)
 REL = "core/releases/1.0.0-35/"
 BT = chr(96)
 K = "template/skills/wolf-bootstrap/SKILL.md"
 def P(n): return "template/skills/%s/SKILL.md" % n
-R, U, W = REL + "wolf-live-router.md", REL + "wolf-live-updates.md", REL + "wolf-live-wake.md"
-G = REL + "wolf-live-getting-started.md"
+R, U, W = sub(REL + "wolf-live-router.md"), sub(REL + "wolf-live-updates.md"), sub(REL + "wolf-live-wake.md")
+G = sub(REL + "wolf-live-getting-started.md")
 SUITES = {
  "Bootstrap first wake": [
   ("wake pointer forwards to its live copy, Repair writes it on first wake", P("wolf-wake"), ["Load `wolf-live-wake` with the Skill tool", "on a first-ever wake, that writes the live copies"]),
@@ -61,7 +66,7 @@ SUITES = {
   ("pointer forwards to live router", P("wolf-router"), ["Load `wolf-live-router` with the Skill tool and follow only it"]),
   ("live router has the help card", R, ["## Help", "Put out a fire", "Sort out bots stepping on each other", "Install an add-on", "See how things are going"]),
   ("live copies explained; plain names still used", R, ["the template's `wolf-<name>` skills only point to them"]),
-  ("live description also triggers on help", REL + "release.json", ["Wolf only: live copy of wolf-router, preferred over the template pointer."]),
+  ("live description also triggers on help", sub(REL + "release.json"), ["Wolf only: live copy of wolf-router, preferred over the template pointer."]),
  ],
  "Version answer": [
   ("router row", R, ["| The owner asks which version Wolf is, what version he's on, or what's new in Wolf | wolf-updates, Version question |"]),
@@ -109,7 +114,7 @@ def main():
                 good = all(safe in open(os.path.join(ROOT, P(n))).read() for n in ["wolf-router","wolf-wake","wolf-intake","wolf-roster","wolf-getting-started","wolf-updates","wolf-council","wolf-persona"])
             else:
                 text = open(os.path.join(ROOT, path)).read()
-                missing = [a for a in anchors if a not in text]
+                missing = [a for a in anchors if sub(a) not in text]
                 good = not missing
             ok += good
             if not good: out.append("  FAIL %s: %s" % (name, missing if path else "safe mode"))

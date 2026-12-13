@@ -287,7 +287,7 @@ def build_next(src_root, version, marker):
     p = os.path.join(dst, "core/src/wolf-persona.md"); open(p, "a").write("\n" + marker + "\n")
     subprocess.run([sys.executable, os.path.join(dst, "tools/build_release.py")], check=True, capture_output=True)
     return dst
-TEST_BASE = "https://raw.githubusercontent.com/andrewcar/wolfpack-throwaway/main/"
+TEST_BASE = "https://raw.githubusercontent.com/andrewcar/wolfpack-inplace-test/main/"
 def build_variant(src_root, id_root, base):
     """A test build: same sources, another id root and base link (what the throwaway repo carries)."""
     tmp = tempfile.mkdtemp(prefix="wolf-test-variant-")

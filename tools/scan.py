@@ -4,8 +4,9 @@ Leak and old-word lists match the earlier Wolf release scans. The repo's own raw
 (raw.githubusercontent.com/<owner>/wolfpack/...) are the one allowed place for the repo owner name.
 Old words are compared with the 0c99dab baseline: only NEW hits fail."""
 import os, re, subprocess, sys
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHIP = ["template", "core/src", "core/kernel", "core/releases", "addons", "wolf-core-release.json", "README.md", "core/meta.json"]
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("WOLF_SCAN_ROOT", HERE)   # scan another tree (a test build) with this repo's baseline
+SHIP = ["template", "core/src", "core/kernel", "core/releases", "addons", "wolf-core-release.json", "README.md", "core/meta.json", "onplatform"]
 LEAK = re.compile(r"Andrew|Katie|BotBot|FleetBot|ChainBot|PressBot|Capgemini|andrewcar|gmail1|me\.com|mineclaw|notion\.com|#[0-9a-f]{8}\b|Austin|fleetswap"
                   r"|Daily Den|daily-den|Armchair|Dwigt|MoneyBot|Hearth|eggbot|UpdateBot|Swarmageddon|Polyrunner|zagan|Life Fleet|America/Chicago|Carvajal|Kevin|Erwin", re.I)
 ALLOW = re.compile(r"(https://)?(raw\.githubusercontent\.com|github\.com)/andrewcar/wolfpack[^\s\"')]*")
@@ -20,10 +21,10 @@ def files():
             for dp, _, fns in os.walk(p):
                 for fn in fns: yield os.path.relpath(os.path.join(dp, fn), ROOT)
 def baseline_text():
-    out = subprocess.run(["git", "-C", ROOT, "show", "0c99dab:wolf-core-manifest.json"], capture_output=True, text=True).stdout
+    out = subprocess.run(["git", "-C", HERE, "show", "0c99dab:wolf-core-manifest.json"], capture_output=True, text=True).stdout
     for d in ["link", "move", "newspaper", "podcast", "storage"]:
-        out += subprocess.run(["git", "-C", ROOT, "show", "0c99dab:addons/%s/wolf-addon-%s-manifest.json" % (d, d)], capture_output=True, text=True).stdout
-    out += subprocess.run(["git", "-C", ROOT, "show", "0c99dab:README.md"], capture_output=True, text=True).stdout
+        out += subprocess.run(["git", "-C", HERE, "show", "0c99dab:addons/%s/wolf-addon-%s-manifest.json" % (d, d)], capture_output=True, text=True).stdout
+    out += subprocess.run(["git", "-C", HERE, "show", "0c99dab:README.md"], capture_output=True, text=True).stdout
     return out
 def main():
     leak, ids, hexbad, old_new, old_base = [], [], [], [], {}
