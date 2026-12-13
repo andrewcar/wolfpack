@@ -4,6 +4,7 @@ A step passes when every quoted anchor is present in the named shipped file."""
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REL = "core/releases/1.0.0-35/"
+BT = chr(96)
 K = "template/skills/wolf-bootstrap/SKILL.md"
 def P(n): return "template/skills/%s/SKILL.md" % n
 R, U, W = REL + "wolf-live-router.md", REL + "wolf-live-updates.md", REL + "wolf-live-wake.md"
@@ -15,14 +16,15 @@ SUITES = {
   ("no live core means Materialize", K, ["No live core means Materialize"]),
   ("index checked against the install pin", K, ["install pin: Wolf core 1.0.0 (35) | release core/releases/1.0.0-35/release.json", "check its sha256 equals the pin's"]),
   ("router written last", K, ["(the router is always last)"]),
-  ("bot scope only", K, ['UpdateSkill with scope "bot"', "Never write at user or shared scope"]),
+  ("shared library, default scope", K, ["UpdateSkill with its default scope, the owner's shared skill library", "Never ask for bot scope", "this bot cannot keep skills of its own"]),
   ("silent on success", K, ["say nothing to the owner: this is the version they installed"]),
   ("state folder per bot", K, ["/workspace/wolf-core/<this bot's own id>/", "never a shared path"]),
   ("getting-started still sends intro + help card", G, ["I'm Wolf. I keep your bots out of each other's way.", "wolf-router, Help"]),
   ("offline first wake: quiet retry, card after three", K, ["Retry quietly at the next wake", "After the third failed try"]),
  ],
  "Update N to N+1": [
-  ("updates watch the release pointer", U, ["main/wolf-core-release.json"]),
+  ("updates watch the release pointer the template ships", U, ["**Wolf core** uses a release pointer", "<the release link this template ships>"]),
+  ("the template ships that watch line", "template/memory.txt", ["wolf-core-release.json | installed 1.0.0 (35) | skipped none"]),
   ("pointer -> index sha/size check", U, ["check the index's size and sha256 against the pointer"]),
   ("border check covers every file", U, ["- **Files:** for `Wolf core`, every index entry's size and sha256 must match"]),
   ("one card with index sha", U, ["Index <first 12 hex of the index sha256>. Apply this update?", "Apply this update"]),
@@ -59,7 +61,7 @@ SUITES = {
   ("pointer forwards to live router", P("wolf-router"), ["Load `wolf-live-router` with the Skill tool and follow only it"]),
   ("live router has the help card", R, ["## Help", "Put out a fire", "Sort out bots stepping on each other", "Install an add-on", "See how things are going"]),
   ("live copies explained; plain names still used", R, ["the template's `wolf-<name>` skills only point to them"]),
-  ("live description also triggers on help", REL + "release.json", ["Live copy of wolf-router, preferred over the template pointer."]),
+  ("live description also triggers on help", REL + "release.json", ["Wolf only: live copy of wolf-router, preferred over the template pointer."]),
  ],
  "Version answer": [
   ("router row", R, ["| The owner asks which version Wolf is, what version he's on, or what's new in Wolf | wolf-updates, Version question |"]),
@@ -73,6 +75,22 @@ SUITES = {
   ("kernel requires sha256 + bytes", K, ["Every listed skill needs `sha256` and `bytes`"]),
   ("updates: add-on apply via kernel", U, ["or Add-on write for a"]),
  ],
+ "Prefix isolation and collision guard": [
+  ("one config block holds id root, base link and pin", K, ["## Config", "- id root: wolf-", "- base link: https://raw.githubusercontent.com/andrewcar/wolfpack/main/", "- install pin: Wolf core 1.0.0 (35)"]),
+  ("live id rule uses the id root", K, ["**<id root>live-<name>**", "**<id root><name>**"]),
+  ("fetch only from the configured base link", K, ["fetch only from the base link in Config"]),
+  ("live copies are described Wolf only", K, ['starts with "Wolf only:"', "so other bots ignore it"]),
+  ("a test Wolf has another id root", K, ["A test Wolf is built with another id root"]),
+  ("allow-list of ids", K, ["**Allow-list:**", "Never write a pointer, wolf-bootstrap, or any other id"]),
+  ("index must name this id root, ids and descriptions follow the rule", K, ["An index must name this id root", "every entry's " + BT + "live" + BT + " must equal the rule above", "This release isn't for this install. Nothing changed."]),
+  ("never overwrite what isn't Wolf's", K, ["**Never overwrite what isn't Wolf's:**", "A skill with that name already exists and isn't Wolf's, so I changed nothing.", "nothing half written"]),
+  ("claim: one Wolf writes", K, ["**One Wolf writes (the claim):**", "<id root>claim.json", "this Wolf is attached", "take it over"]),
+  ("attached Wolf's one line", K, ["Another Wolf on this account looks after the shared Wolf skills, so I changed nothing."]),
+  ("skip already verified copies on first write", K, ["Skip a skill that is already verified for this version"]),
+  ("add-on ids follow the id root, legacy copy adopted after a snapshot", K, ["saved under <id root><name>", "an older unstamped copy of that add-on may be replaced after a snapshot"]),
+  ("router explains live copies in the shared library", R, ["in the owner's shared skill library", "each described as \"Wolf only\""]),
+  ("no literal live id in the live router or updater text of a test build", None, None),
+ ],
  "Rollback on request": [
   ("router row", R, ["wolf-updates, Rollback"]),
   ("card", U, ['"Go back to Wolf core <prev>?"', "Wolf keeps the two most recent earlier versions"]),
@@ -84,7 +102,9 @@ def main():
     for suite, steps in SUITES.items():
         ok = 0
         for name, path, anchors in steps:
-            if path is None:  # all eight pointers carry the same safe mode
+            if path is None and name.startswith("no literal"):
+                good = "wolf-live-" not in open(os.path.join(ROOT, "core/src/wolf-router.md")).read() + open(os.path.join(ROOT, "core/src/wolf-updates.md")).read() + open(os.path.join(ROOT, "core/kernel/wolf-bootstrap.md")).read()
+            elif path is None:  # all eight pointers carry the same safe mode
                 safe = open(os.path.join(ROOT, "core/kernel/pointer-safe-mode.md")).read()
                 good = all(safe in open(os.path.join(ROOT, P(n))).read() for n in ["wolf-router","wolf-wake","wolf-intake","wolf-roster","wolf-getting-started","wolf-updates","wolf-council","wolf-persona"])
             else:

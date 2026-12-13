@@ -19,3 +19,5 @@ Memory the template ships: the one line in `template/memory.txt` (replaces the o
 Before staging, the release folder `core/releases/1.0.0-35/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
 
 Description, marks, voice and instructions of the template are unchanged by this release (the separate router-line move is its own change).
+
+Config in the kernel (generated from `core/meta.json`, nowhere else): id root `wolf-`, base link (the main repo's raw link), and the install pin. A template built for testing must use another id root and the throwaway repo's link; the generator refuses any other pairing. Live skills are written to the owner's shared skill library, so confirm the T0 probes first (see CHANGES.md).

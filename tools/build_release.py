@@ -12,7 +12,8 @@ Usage: python3 tools/build_release.py [--check]
 import hashlib, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASE = "https://raw.githubusercontent.com/andrewcar/wolfpack/main/"
+PROD_BASE = "https://raw.githubusercontent.com/andrewcar/wolfpack/main/"
+PROD_ROOT = "wolf-"
 CORE = ["wolf-router", "wolf-wake", "wolf-intake", "wolf-roster",
         "wolf-getting-started", "wolf-updates", "wolf-council", "wolf-persona"]
 WRITE_ORDER = ["wolf-persona", "wolf-roster", "wolf-council", "wolf-intake",
@@ -29,10 +30,13 @@ def wr(p, s):
     full = os.path.join(ROOT, p); os.makedirs(os.path.dirname(full), exist_ok=True)
     open(full, "w", encoding="utf-8", newline="\n").write(s)
 
-def live_id(name): return "wolf-live-" + name[len("wolf-"):]
+def live_id(root, name): return root + "live-" + name[len("wolf-"):]
 
-def stub_body(name, safe):
-    lid = live_id(name)
+def config_block(root, base, pin):
+    return ("- id root: %s\n- base link: %s\n- install pin: %s\n" % (root, base, pin))
+
+def stub_body(root, name, safe):
+    lid = live_id(root, name)
     q = lambda x: BT + x + BT
     return ("# %s (pointer)\n\nThis is the template's pointer for %s. The real skill is Wolf's own editable copy, %s.\n\n"
             "1. Load %s with the Skill tool and follow only it. If you are already following %s, ignore this skill.\n"
@@ -43,25 +47,35 @@ def stub_body(name, safe):
 def main(check=False):
     meta = json.loads(rd("core/meta.json"))
     version = meta["version"]
+    root = meta.get("idRoot", PROD_ROOT); base = meta.get("baseLink", PROD_BASE)
+    assert re.fullmatch(r"wolf-([a-z0-9]+-)*", root), "idRoot must look like wolf- or wolf-test-"
+    assert base.startswith("https://raw.githubusercontent.com/") and base.endswith("/main/") or base.endswith("/"), "baseLink must be a raw https link ending in /"
+    # one id root per repo: the production root only with the production link, any other root only with another link
+    if (root == PROD_ROOT) != (base == PROD_BASE):
+        sys.exit("idRoot %r and baseLink %r don't belong together: the production root uses only the production link" % (root, base))
     m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+) \((\d+)\)", version)
     assert m, "version must look like 1.0.0 (N)"
     folder = "core/releases/%s.%s.%s-%s" % m.groups()
     files, problems = [], []
     for name in CORE:
         body = rd("core/src/%s.md" % name)
+        if "wolf-live-" in body or "wolf-test-" in body: problems.append(name + ": source must not carry a literal live id (use {{LIVE_PREFIX}})")
+        body = body.replace("{{LIVE_PREFIX}}", root + "live-")
         if body.startswith("---"): problems.append(name + ": source must not carry a top block")
         if "\n## Pack overlay" in body or body.startswith("## Pack overlay"):
             problems.append(name + ": source must not carry a Pack overlay heading")
         if body.startswith("<!-- wolf-"): problems.append(name + ": source must not carry a stamp")
         b = body.encode("utf-8")
-        lid = live_id(name)
+        lid = live_id(root, name)
+        orig = meta["descriptions"][name]
+        assert orig.startswith("Wolf only: "), name + ": description must start with Wolf only:"
         files.append({"id": name, "live": lid, "path": "%s/%s.md" % (folder, lid),
                       "bytes": len(b), "sha256": sha(b),
-                      "description": "Live copy of %s, preferred over the template pointer. %s" % (name, meta["descriptions"][name]),
+                      "description": "Wolf only: live copy of %s, preferred over the template pointer. %s" % (name, orig[len("Wolf only: "):].capitalize() if False else orig[len("Wolf only: ")][0].upper() + orig[len("Wolf only: ") + 1:]),
                       "_body": body})
     assert not problems, problems
     assert sorted(WRITE_ORDER) == sorted(CORE) and WRITE_ORDER[-1] == "wolf-router"
-    index = {"template": "Wolf core", "version": version, "kernel": KERNEL, "minKernel": MIN_KERNEL,
+    index = {"template": "Wolf core", "version": version, "idRoot": root, "kernel": KERNEL, "minKernel": MIN_KERNEL,
              "changelog": meta["changelog"][:140],
              "files": [{k: v for k, v in f.items() if k != "_body"} for f in files],
              "writeOrder": WRITE_ORDER, "memory": meta.get("releaseMemory", []), "removed": []}
@@ -80,13 +94,13 @@ def main(check=False):
     safe = rd("core/kernel/pointer-safe-mode.md")
     for name in CORE:
         outputs["template/skills/%s/SKILL.md" % name] = "---\nname: %s\ndescription: %s\n---\n%s" % (
-            name, json.dumps(meta["descriptions"][name], ensure_ascii=False), stub_body(name, safe))
+            name, json.dumps(meta["descriptions"][name], ensure_ascii=False), stub_body(root, name, safe))
     kernel = rd("core/kernel/wolf-bootstrap.md")
-    assert kernel.count("{{INSTALL_PIN}}") == 1
+    assert kernel.count("{{CONFIG}}") == 1
     outputs["template/skills/wolf-bootstrap/SKILL.md"] = "---\nname: wolf-bootstrap\ndescription: %s\n---\n%s" % (
-        json.dumps(BOOT_DESC), kernel.replace("{{INSTALL_PIN}}", pin))
+        json.dumps(BOOT_DESC), kernel.replace("{{CONFIG}}", config_block(root, base, pin)))
     outputs["template/memory.txt"] = (
-        "Watching: Wolf core | manifest %swolf-core-release.json | installed %s | skipped none\n" % (BASE, version))
+        "Watching: Wolf core | manifest %swolf-core-release.json | installed %s | skipped none\n" % (base, version))
     for d in sorted(os.listdir(os.path.join(ROOT, "addons"))):
         for fn in sorted(os.listdir(os.path.join(ROOT, "addons", d))):
             if fn.endswith("-manifest.json"):

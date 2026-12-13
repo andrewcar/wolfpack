@@ -10,41 +10,49 @@ import hashlib, json, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 CORE = ["wolf-router", "wolf-wake", "wolf-intake", "wolf-roster", "wolf-getting-started", "wolf-updates", "wolf-council", "wolf-persona"]
-LIVE = {c: "wolf-live-" + c[5:] for c in CORE}
+LIVE = {c: "wolf-live-" + c[5:] for c in CORE}   # production id root
+ADDONS = ["wolf-move", "wolf-newspaper", "wolf-storage", "wolf-podcast", "wolf-link"]
 def sha(b): return hashlib.sha256(b if isinstance(b, bytes) else b.encode()).hexdigest()
 
 class WriteRefused(Exception): pass
 class FetchFailed(Exception): pass
 
+class GuardError(Exception): pass
+
 class Platform:
-    """Skills per bot: {bot: {name: {"scope", "text", "readonly"}}}; one shared computer; one network."""
+    """Template pointers per bot (read-only, managed); ONE shared skill library for every writable skill;
+    one shared computer; one network. A bot cannot keep skills of its own."""
     def __init__(self, remote):
-        self.skills, self.fs, self.remote = {}, {}, remote
-        self.refuse = set(); self.refuse_scope_bot = False; self.corrupt_readback = set(); self.crash_after = None; self.writes = 0
-        self.log = []
+        self.pointers, self.library, self.fs, self.remote = {}, {}, {}, remote
+        self.bots = set(); self.log = []; self.scopes = []; self.last_written = None
+        self.refuse = set(); self.refuse_all = False; self.corrupt_readback = set(); self.crash_after = None; self.writes = 0
+    @property
+    def skills(self): return self
+    def __getitem__(self, bot):
+        d = dict(self.library); d.update(self.pointers.get(bot, {})); return d
     def install_template(self, bot, root):
-        s = self.skills.setdefault(bot, {})
+        self.bots.add(bot); s = self.pointers.setdefault(bot, {})
         for d in os.listdir(os.path.join(root, "template/skills")):
             s[d] = {"scope": "template", "readonly": True, "text": open(os.path.join(root, "template/skills", d, "SKILL.md")).read()}
-    def update_skill(self, bot, name, text, scope):
-        cur = self.skills[bot].get(name)
-        if cur and cur["readonly"]: raise WriteRefused("read-only")
-        if scope == "bot" and self.refuse_scope_bot: raise WriteRefused("bot scope refused")
-        if name in self.refuse: raise WriteRefused("refused")
+    def update_skill(self, bot, name, text, scope=None):
+        self.scopes.append(scope)
+        if scope == "bot": raise WriteRefused("this bot cannot keep skills of its own")
+        if name in self.pointers.get(bot, {}): raise WriteRefused("read-only")   # managed ids can't be shadowed
+        if self.refuse_all or name in self.refuse: raise WriteRefused("refused")
         if self.crash_after is not None and self.writes >= self.crash_after: raise SystemExit("crash")
         self.writes += 1
-        self.skills[bot][name] = {"scope": scope, "readonly": False, "text": text}
+        self.library[name] = {"scope": "library", "readonly": False, "text": text, "by": bot}
         self.log.append(("write", bot, name)); self.last_written = name
     def load(self, bot, name):
-        sk = self.skills.get(bot, {}).get(name)
+        sk = self.pointers.get(bot, {}).get(name) or self.library.get(name)
         if not sk: return None
         t = sk["text"]
-        if name in self.corrupt_readback and getattr(self, "last_written", None) == name:
+        if name in self.corrupt_readback and self.last_written == name:
             self.last_written = None; self.corrupt_readback.discard(name); t = t[:-5] + "XXXXX"  # one bad read-back right after a write
         return t
-    def fetch(self, path):
-        if path not in self.remote: raise FetchFailed(path)
-        return self.remote[path]
+    def fetch(self, url):
+        if url not in self.remote: raise FetchFailed(url)
+        return self.remote[url]
 
 def body_region(text):
     nl = text.index("\n"); rest = text[nl + 1:]
@@ -61,8 +69,11 @@ def verified(text, version, entry):
 
 class Wolf:
     """One installed Wolf: the kernel procedures, cards, and replies."""
-    def __init__(self, P, bot, pin):
+    def __init__(self, P, bot, pin, cfg):
         self.P, self.bot, self.pin = P, bot, pin
+        self.root, self.base = cfg["root"], cfg["base"]
+        self.LIVE = {c: self.root + "live-" + c[5:] for c in CORE}
+        self.addon_ids = {a: self.root + a[5:] for a in ADDONS}
         self.mem = {}; self.cards = []; self.said = []; self.wolf_mode = False
         self.state = "/workspace/wolf-core/%s/" % bot
     # files
@@ -74,13 +85,41 @@ class Wolf:
         for k in [k for k in self.P.fs if k.startswith(self.state + rel)]: del self.P.fs[k]
     # shared steps
     def fetch_index(self, path, want_sha, want_bytes=None):
-        b = self.P.fetch(path)
+        b = self.P.fetch(self.base + path)
         if sha(b) != want_sha or (want_bytes is not None and len(b) != want_bytes): raise ValueError("index mismatch")
-        return json.loads(b)
+        idx = json.loads(b); self.guard_index(idx); return idx
+    def guard_index(self, idx):
+        ok = idx.get("idRoot") == self.root and all(f.get("live") == self.LIVE.get(f.get("id")) and str(f.get("description", "")).startswith("Wolf only:") for f in idx["files"]) and len(idx["files"]) == 8
+        if not ok: raise GuardError("This release isn't for this install. Nothing changed.")
+    # claim and id guards (kernel: Hard limits)
+    def claim_key(self): return "/workspace/wolf-core/%sclaim.json" % self.root
+    def claim_peek(self):
+        c = self.P.fs.get(self.claim_key())
+        if c is None: return "none"
+        if c["bot"] == self.bot: return "mine"
+        return "attached" if c["bot"] in self.P.bots else "gone"
+    def claim(self):
+        st = self.claim_peek()
+        if st == "attached":
+            self.said.append("Another Wolf on this account looks after the shared Wolf skills, so I changed nothing."); return "attached"
+        self.P.fs[self.claim_key()] = {"bot": self.bot}; return "mine"   # none, mine, or take over from a bot that is gone
+    def may_overwrite(self, name):
+        cur = self.P.library.get(name)
+        if cur is None: return True
+        t = cur["text"]
+        if t.startswith("<!-- wolf-core") or t.startswith("<!-- wolf-addon"): return True
+        return name in self.addon_ids.values() and t.startswith("---") and "description: Wolf only:" in t[:300]
+    def preflight(self, ids):
+        allowed = set(self.LIVE.values()) | set(self.addon_ids.values())
+        for n in ids:
+            if n not in allowed: raise GuardError("id off the allow-list: " + n)
+        for n in ids:
+            if not self.may_overwrite(n):
+                self.said.append("A skill with that name already exists and isn't Wolf's, so I changed nothing."); raise GuardError("not wolf's: " + n)
     def fetch_files(self, idx):
         out = {}
         for f in idx["files"]:
-            b = self.P.fetch(f["path"])
+            b = self.P.fetch(self.base + f["path"])
             if len(b) != f["bytes"] or sha(b) != f["sha256"]: raise ValueError("file check " + f["id"])
             self.fput("tmp/%s/%s" % (idx["version"], f["live"]), b); out[f["id"]] = b.decode()
         return out
@@ -88,15 +127,16 @@ class Wolf:
         cur = self.P.load(self.bot, f["live"]); ov = overlay_of(cur)
         return stamp(idx["version"], f["live"], f["sha256"]) + "\n" + body + ("\n" + ov if ov else "")
     def write_verify(self, name, text, check):
-        self.P.update_skill(self.bot, name, text, "bot")
+        self.preflight([name])
+        self.P.update_skill(self.bot, name, text)
         back = self.P.load(self.bot, name); self.fput("readback/" + name, back)
         if not check(back): raise WriteRefused("readback not verified " + name)
     def smoke(self, idx):
         for f in idx["files"]:
             if not verified(self.P.load(self.bot, f["live"]), idx["version"], f): return False
-        r = self.P.load(self.bot, "wolf-live-router")
+        r = self.P.load(self.bot, self.LIVE["wolf-router"])
         if "## House rules" not in r or "## Which skill" not in r: return False
-        return all(self.P.load(self.bot, LIVE[c]) for c in CORE)
+        return all(self.P.load(self.bot, self.LIVE[c]) for c in CORE)
     def commit(self, idx, isha, prev):
         self.mem["live core"] = "%s | index sha %s | prev %s | kernel 1 | new: %s" % (idx["version"], isha[:12], prev, idx["changelog"][:140])
         w = self.mem.get("Watching: Wolf core", "")
@@ -108,21 +148,32 @@ class Wolf:
         m = re.search(r"prev ([^|]+?) \|", self.mem.get("live core", "")); return m.group(1) if m else "none"
     # procedures
     def materialize(self):
-        pin = self.pin; idx = self.fetch_index(pin["release"], pin["sha256"], pin["bytes"])
+        if self.claim() == "attached": return "attached"
+        pin = self.pin
+        try: idx = self.fetch_index(pin["release"], pin["sha256"], pin["bytes"])
+        except GuardError: self.said.append("This release isn't for this install. Nothing changed."); return "not for this install"
         bodies = self.fetch_files(idx); byid = {f["id"]: f for f in idx["files"]}
+        try: self.preflight(list(self.LIVE.values()))
+        except GuardError: return "refused"
         self.fput("journal.json", {"op": "materialize", "target": idx["version"], "from": "none", "order": idx["writeOrder"], "done": []})
         for c in idx["writeOrder"]:
-            f = byid[c]; self.write_verify(f["live"], self.compose(idx, f, bodies[c]), lambda t, f=f: verified(t, idx["version"], f))
+            f = byid[c]
+            if not verified(self.P.load(self.bot, f["live"]), idx["version"], f):   # skip what is already verified
+                self.write_verify(f["live"], self.compose(idx, f, bodies[c]), lambda t, f=f: verified(t, idx["version"], f))
             self.fget("journal.json")["done"].append(c)
         if not self.smoke(idx): raise WriteRefused("smoke")
         self.mem["index:" + idx["version"]] = (idx, pin["sha256"])
-        self.commit(idx, pin["sha256"], "none")
+        self.commit(idx, pin["sha256"], "none"); return "materialized"
     def apply(self, pointer, card_sha):
         if self.wolf_mode: self.mem["deferred"] = "wolf-bootstrap apply " + pointer["version"]; return "deferred"
         if self.fget("journal.json"): return "busy"
         if pointer["minKernel"] > 1: return "needs fresh install"
         if pointer["sha256"] != card_sha: self.said.append("The update changed after I showed it to you. Nothing changed."); return "changed"
-        idx = self.fetch_index(pointer["release"], pointer["sha256"], pointer["bytes"])
+        if self.claim() == "attached": return "attached"
+        try: idx = self.fetch_index(pointer["release"], pointer["sha256"], pointer["bytes"])
+        except GuardError: self.said.append("This release isn't for this install. Nothing changed."); return "not for this install"
+        try: self.preflight(list(self.LIVE.values()))
+        except GuardError: return "refused"
         old = self.live_version(); oldidx, oldsha = self.mem["index:" + old]
         try: bodies = self.fetch_files(idx)
         except ValueError:
@@ -132,7 +183,7 @@ class Wolf:
         if any(not verified(self.P.load(self.bot, f["live"]), old, f) for f in oldidx["files"]): self.repair()
         sums = {}
         for c in CORE:
-            t = self.P.load(self.bot, LIVE[c]); self.fput("backups/%s/%s" % (old, LIVE[c]), t); sums[LIVE[c]] = sha(t)
+            t = self.P.load(self.bot, self.LIVE[c]); self.fput("backups/%s/%s" % (old, self.LIVE[c]), t); sums[self.LIVE[c]] = sha(t)
         self.fput("backups/%s/sums.txt" % old, {"files": sums, "index sha": oldsha})
         vers = sorted(self.backup_versions(), key=lambda v: int(re.search(r"\((\d+)\)", v).group(1)))
         for v in vers[:-2]: self.fdel_prefix("backups/%s/" % v)
@@ -153,43 +204,46 @@ class Wolf:
         t = self.fget("backups/%s/%s" % (ver, lid)); sums = self.fget("backups/%s/sums.txt" % ver)
         if t is None or sha(t) != sums["files"][lid]:
             idx, _ = self.mem["index:" + ver]; f = [x for x in idx["files"] if x["live"] == lid][0]
-            b = self.P.fetch(f["path"]).decode()
+            b = self.P.fetch(self.base + f["path"]).decode()
             if sha(b) != f["sha256"]: raise ValueError("bad release")
             t = stamp(ver, lid, f["sha256"]) + "\n" + b
         cur = self.P.load(self.bot, lid)
         if cur is not None and sha(cur) == sha(t): return  # already matches the backup: that write never landed
-        self.P.update_skill(self.bot, lid, t, "bot")
+        self.P.update_skill(self.bot, lid, t)
         if self.P.load(self.bot, lid) != t: raise WriteRefused("restore readback")
     def rollback_auto(self):
         j = self.fget("journal.json")
         touched = ([j["writing"]] if j.get("writing") else []) + list(reversed(j["done"]))
-        for c in touched: self.restore(j["from"], LIVE[c])
+        for c in touched: self.restore(j["from"], self.LIVE[c])
         self.fdel_prefix("journal.json"); self.fdel_prefix("tmp/"); self.mem["update state"] = "idle"
     def rollback_request(self):
+        if self.claim() == "attached": return self.said[-1]
         prev = self.prev_version()
         if prev == "none": return "There's no earlier version on this Wolf to go back to."
         cur = self.live_version()
         order = ["wolf-router"] + [x for x in reversed(self.mem["index:" + cur][0]["writeOrder"]) if x != "wolf-router"]
-        for c in order: self.restore(prev, LIVE[c])
+        for c in order: self.restore(prev, self.LIVE[c])
         idx, isha = self.mem["index:" + prev]
         older = [v for v in sorted(self.backup_versions()) if v != prev and v != cur]
         self.mem["live core"] = "%s | index sha %s | prev %s | kernel 1 | new: %s" % (prev, isha[:12], older[-1] if older else "none", idx["changelog"][:140])
         self.mem["Watching: Wolf core"] = re.sub(r"installed [^|]+\| skipped .*", "installed %s | skipped %s" % (prev, cur), self.mem["Watching: Wolf core"])
         return "Back on Wolf core %s." % prev
     def repair(self):
+        if self.claim() == "attached": return "attached"
         fixed = False
         j = self.fget("journal.json")
         if j:
-            if j["op"] == "materialize": self.fdel_prefix("journal.json"); self.materialize(); return "materialized"
+            if j["op"] == "materialize": self.fdel_prefix("journal.json"); return self.materialize()
             self.rollback_auto(); fixed = True
         ver = self.live_version()
-        if ver is None: self.materialize(); return "materialized"
+        if ver is None: return self.materialize()
         idx, _ = self.mem["index:" + ver]
         for f in idx["files"]:
             if not verified(self.P.load(self.bot, f["live"]), ver, f): self.restore(ver, f["live"]); fixed = True
         if fixed: self.said.append("I repaired my skills; nothing else changed.")
         return "fixed" if fixed else "ok"
     def wake_check(self):
+        if self.claim_peek() == "attached": return "attached"
         if self.fget("journal.json") or self.live_version() is None: return self.repair()
         idx, _ = self.mem["index:" + self.live_version()]
         if any(not (self.P.load(self.bot, f["live"]) or "").startswith("<!-- wolf-core %s |" % self.live_version()) for f in idx["files"]): return self.repair()
@@ -199,13 +253,19 @@ class Wolf:
             b = s["body"].encode()
             if "sha256" not in s or len(b) != s.get("bytes") or sha(b) != s["sha256"]:
                 self.said.append("The %s add-on didn't match its checksum, so nothing changed." % man["template"].split(": ")[1]); return "refused"
-        for s in man["skills"]:
-            t = "<!-- wolf-addon %s %s | %s | sha256 %s -->\n%s" % (man["template"].split(": ")[1], man["version"], s["name"], s["sha256"][:16], s["body"])
-            self.write_verify(s["name"], t, lambda x, s=s: sha(body_region(x)) == s["sha256"])
+        if self.claim() == "attached": return "attached"
+        ids = [self.addon_ids[s["name"]] for s in man["skills"]]
+        try: self.preflight(ids)
+        except GuardError: return "refused"
+        for s, aid in zip(man["skills"], ids):
+            cur = self.P.library.get(aid)
+            if cur: self.fput("backups/addon-%s-%s/%s" % (man["template"].split(": ")[1], "old", aid), cur["text"])
+            t = "<!-- wolf-addon %s %s | %s | sha256 %s -->\n%s" % (man["template"].split(": ")[1], man["version"], aid, s["sha256"][:16], s["body"])
+            self.write_verify(aid, t, lambda x, s=s: sha(body_region(x)) == s["sha256"])
         return "installed"
     # pointer behavior and replies
     def use(self, entry):
-        lid = LIVE[entry]; t = self.P.load(self.bot, lid)
+        lid = self.LIVE[entry]; t = self.P.load(self.bot, lid)
         if t and t.startswith("<!-- wolf-core"): return ("live", t)
         try: self.repair()
         except Exception: pass
@@ -227,20 +287,34 @@ def build_next(src_root, version, marker):
     p = os.path.join(dst, "core/src/wolf-persona.md"); open(p, "a").write("\n" + marker + "\n")
     subprocess.run([sys.executable, os.path.join(dst, "tools/build_release.py")], check=True, capture_output=True)
     return dst
+TEST_BASE = "https://raw.githubusercontent.com/andrewcar/wolfpack-throwaway/main/"
+def build_variant(src_root, id_root, base):
+    """A test build: same sources, another id root and base link (what the throwaway repo carries)."""
+    tmp = tempfile.mkdtemp(prefix="wolf-test-variant-")
+    dst = os.path.join(tmp, "repo"); shutil.copytree(src_root, dst, ignore=shutil.ignore_patterns(".git"))
+    meta = json.load(open(os.path.join(dst, "core/meta.json"))); meta["idRoot"] = id_root; meta["baseLink"] = base
+    json.dump(meta, open(os.path.join(dst, "core/meta.json"), "w"), indent=2)
+    shutil.rmtree(os.path.join(dst, "core/releases")); os.remove(os.path.join(dst, "wolf-core-release.json")); shutil.rmtree(os.path.join(dst, "template"))
+    subprocess.run([sys.executable, os.path.join(dst, "tools/build_release.py")], check=True, capture_output=True)
+    return dst
+def base_of(root): return json.load(open(os.path.join(root, "core/meta.json")))["baseLink"]
 def remote_of(*roots):
     r = {}
     for root in roots:
+        base = base_of(root)
         for dp, _, fns in os.walk(os.path.join(root, "core/releases")):
             for fn in fns:
-                full = os.path.join(dp, fn); r[os.path.relpath(full, root)] = open(full, "rb").read()
+                full = os.path.join(dp, fn); r[base + os.path.relpath(full, root)] = open(full, "rb").read()
         r["wolf-core-release.json@" + root] = open(os.path.join(root, "wolf-core-release.json"), "rb").read()
     return r
-def pin_of(root):
+def cfg_of(root):
     t = open(os.path.join(root, "template/skills/wolf-bootstrap/SKILL.md")).read()
     m = re.search(r"install pin: Wolf core (.+?) \| release (\S+) \| bytes (\d+) \| sha256 ([0-9a-f]{64})", t)
-    return {"version": m.group(1), "release": m.group(2), "bytes": int(m.group(3)), "sha256": m.group(4)}
+    pin = {"version": m.group(1), "release": m.group(2), "bytes": int(m.group(3)), "sha256": m.group(4)}
+    cfg = {"root": re.search(r"- id root: (\S+)", t).group(1), "base": re.search(r"- base link: (\S+)", t).group(1)}
+    return pin, cfg, t
 def fresh(P, bot="bot-test", root=ROOT):
-    P.install_template(bot, root); w = Wolf(P, bot, pin_of(root))
+    P.install_template(bot, root); pin, cfg, _ = cfg_of(root); w = Wolf(P, bot, pin, cfg)
     w.mem["Watching: Wolf core"] = open(os.path.join(root, "template/memory.txt")).read().strip()[len("Watching: Wolf core"):]
     return w
 
@@ -251,7 +325,9 @@ def check(suite, name, cond):
 def main():
     N1 = build_next(ROOT, "1.0.0 (36)", "Test marker: N+1 release.")
     N2 = build_next(N1, "1.0.0 (37)", "Test marker: N+2 release.")
-    remote = remote_of(ROOT, N1, N2)
+    T35 = build_variant(ROOT, "wolf-test-", TEST_BASE); T36 = build_next(T35, "1.0.0 (36)", "Test marker: test N+1.")
+    PB = base_of(ROOT)
+    remote = remote_of(ROOT, N1, N2, T35, T36)
     ptr = lambda root: json.loads(remote["wolf-core-release.json@" + root])
     # S1 first wake
     P = Platform(remote); w = fresh(P)
@@ -261,7 +337,9 @@ def main():
     check("S1 first wake", "materialized", r == "materialized")
     idx35, _ = w.mem["index:1.0.0 (35)"]
     check("S1 first wake", "8 live copies verified at 35", all(verified(P.load(w.bot, f["live"]), "1.0.0 (35)", f) for f in idx35["files"]))
-    check("S1 first wake", "all at bot scope", all(P.skills[w.bot][LIVE[c]]["scope"] == "bot" for c in CORE))
+    check("S1 first wake", "all written to the shared library, bot scope never requested", all(P.skills[w.bot][LIVE[c]]["scope"] == "library" for c in CORE) and set(P.scopes) == {None})
+    check("S1 first wake", "every live description starts with Wolf only:", all(f["description"].startswith("Wolf only:") for f in idx35["files"]))
+    check("S1 first wake", "claim file names this bot", P.fs["/workspace/wolf-core/wolf-claim.json"] == {"bot": w.bot})
     check("S1 first wake", "router written last", [x[2] for x in P.log][-1] == "wolf-live-router")
     check("S1 first wake", "silent: no card, no line", not w.cards and not w.said)
     check("S1 first wake", "memory live core 35 prev none", w.mem["live core"].startswith("1.0.0 (35) | index sha") and "prev none" in w.mem["live core"])
@@ -324,7 +402,7 @@ def main():
     check("S3 mid-update failure", "next wake rolls back (never forward)", all(P.load(w.bot, LIVE[c]) == snap[c] for c in CORE) and w.fget("journal.json") is None)
     check("S3 mid-update failure", "one repair line", w.said[-1] == "I repaired my skills; nothing else changed.")
     # tampered file -> nothing written
-    bad = dict(remote); bp = [f for f in json.loads(remote[ptr(N2)["release"]])["files"]][3]["path"]; bad[bp] = bad[bp] + b" "
+    bad = dict(remote); bp = PB + [f for f in json.loads(remote[PB + ptr(N2)["release"]])["files"]][3]["path"]; bad[bp] = bad[bp] + b" "
     P.remote = bad; n = P.writes; r = w.apply(ptr(N2), ptr(N2)["sha256"]); P.remote = remote
     check("S3 mid-update failure", "checksum mismatch: no write at all", r == "file check" and P.writes == n and w.said[-1].startswith("A file didn't match"))
 
@@ -355,24 +433,108 @@ def main():
     # S7 add-on through the same writer
     man = json.load(open(os.path.join(ROOT, "addons/link/wolf-addon-link-manifest.json")))
     check("S7 add-on", "manifest carries sha256 + bytes", all("sha256" in s and "bytes" in s for s in man["skills"]))
-    check("S7 add-on", "installs verified, bot scope", w.addon_write(man) == "installed" and P.skills[w.bot]["wolf-link"]["scope"] == "bot")
+    check("S7 add-on", "installs verified into the shared library", w.addon_write(man) == "installed" and P.skills[w.bot]["wolf-link"]["scope"] == "library")
     bad = json.loads(json.dumps(man)); bad["skills"][0]["body"] += "x"
     check("S7 add-on", "tampered body refused", w.addon_write(bad) == "refused")
 
-    # S9 scope refusal, S11 wolf mode, S12 minKernel
-    P3 = Platform(remote); w3 = fresh(P3, "bot-t3"); P3.refuse_scope_bot = True
+    # S9 library write refused, S11 wolf mode, S12 minKernel
+    P3 = Platform(remote); w3 = fresh(P3, "bot-t3"); P3.refuse_all = True
     try: w3.wake_check(); ok = False
     except WriteRefused: ok = True
-    check("S9 scope", "bot scope refused: stop, never user scope", ok and not any(s["scope"] == "user" for s in P3.skills["bot-t3"].values()))
+    check("S9 refusal", "refused write: stop, nothing saved anywhere", ok and not P3.library and set(P3.scopes) <= {None})
+    BS = Platform({}); BS.install_template("b0", ROOT)
+    try: BS.update_skill("b0", "t0-probe", "x", "bot"); refused_bot = False
+    except WriteRefused as e: refused_bot = "cannot keep skills of its own" in str(e)
+    try: BS.update_skill("b0", "wolf-router", "x"); shadow = False
+    except WriteRefused: shadow = True
+    check("S9 refusal", "platform model: bot scope refused, managed ids can't be shadowed (T0 findings); kernel never asks", refused_bot and shadow and "bot" not in P.scopes)
     w.wolf_mode = True; check("S11 wolf mode", "apply deferred", w.apply(ptr(N2), ptr(N2)["sha256"]) == "deferred"); w.wolf_mode = False
     check("S12 kernel", "minKernel 2 needs fresh install", w.apply(dict(ptr(N2), minKernel=2), ptr(N2)["sha256"]) == "needs fresh install")
 
-    # S10 two Wolfs on one account
-    P4 = Platform(remote); a = fresh(P4, "bot-live"); b = fresh(P4, "bot-test")
-    a.wake_check(); snapA = json.dumps(P4.skills["bot-live"], sort_keys=True)
-    b.wake_check(); b.apply(ptr(N1), ptr(N1)["sha256"]); b.rollback_request()
-    check("S10 same account", "test copy never touches the live Wolf's skills", json.dumps(P4.skills["bot-live"], sort_keys=True) == snapA)
-    check("S10 same account", "state folders separate", not any(k.startswith(a.state) for k in P4.fs if "backups" in k))
+    # S10 prefix isolation: a live Wolf and a test Wolf on one account, one shared library
+    LEG = "---\nname: wolf-link\ndescription: Wolf only: older add-on copy\n---\nold body"
+    P4 = Platform(remote); P4.library["wolf-link"] = {"scope": "library", "readonly": False, "text": LEG, "by": "old"}
+    a = fresh(P4, "bot-live"); b = fresh(P4, "bot-test", T35)
+    a.wake_check(); snapA = {k: v["text"] for k, v in P4.library.items()}
+    check("S10 prefix isolation", "live Wolf has 8 wolf-live-* copies", len([k for k in P4.library if k.startswith("wolf-live-")]) == 8)
+    b.wake_check()
+    test_ids = {k for k in P4.library if k.startswith("wolf-test-live-")}
+    check("S10 prefix isolation", "test Wolf wrote 8 wolf-test-live-* copies", len(test_ids) == 8 and b.mem["live core"].startswith("1.0.0 (35)"))
+    check("S10 prefix isolation", "live copies unchanged byte for byte after the test Wolf's first wake", all(P4.library[k]["text"] == v for k, v in snapA.items()))
+    tp = P4.pointers["bot-test"]; lp = P4.pointers["bot-live"]
+    check("S10 prefix isolation", "test pointers forward only to wolf-test-live-*", all("`wolf-test-live-" in tp[c]["text"] and "`wolf-live-" not in tp[c]["text"] for c in CORE))
+    check("S10 prefix isolation", "live pointers forward only to wolf-live-*", all("`wolf-live-" in lp[c]["text"] and "wolf-test-" not in lp[c]["text"] for c in CORE))
+    gen = ""
+    for dp, _, fns in os.walk(T35):
+        if "/template" in dp or "/core/releases" in dp:
+            for fn in fns: gen += open(os.path.join(dp, fn), errors="ignore").read()
+    check("S10 prefix isolation", "test build carries no live-prefix id anywhere (pointers, kernel, release)", "wolf-live-" not in gen)
+    pin_t, cfg_t, kt = cfg_of(T35)
+    check("S10 prefix isolation", "prefix and base link live in one config block in the kernel", cfg_t == {"root": "wolf-test-", "base": TEST_BASE} and "wolf-test-" not in kt.split("## What it manages")[1])
+    pt36 = json.loads(remote["wolf-core-release.json@" + T36])
+    check("S10 prefix isolation", "test Wolf updates in place under its prefix", b.apply(pt36, pt36["sha256"]) == "applied" and "Test marker: test N+1." in P4.load("bot-test", "wolf-test-live-persona"))
+    check("S10 prefix isolation", "test Wolf rolls back under its prefix", b.rollback_request() == "Back on Wolf core 1.0.0 (35).")
+    P4.library["wolf-test-live-council"]["text"] = "<!-- wolf-core 1.0.0 (35) | wolf-test-live-council | sha256 x -->\nedited"
+    check("S10 prefix isolation", "test Wolf repairs under its prefix", b.repair() == "fixed")
+    man = json.load(open(os.path.join(ROOT, "addons/link/wolf-addon-link-manifest.json")))
+    check("S10 prefix isolation", "test add-on write lands at wolf-test-link", b.addon_write(man) == "installed" and "wolf-test-link" in P4.library)
+    check("S10 prefix isolation", "live Wolf's copies and its add-on are untouched by every test-Wolf operation", all(P4.library[k]["text"] == v for k, v in snapA.items()) and P4.library["wolf-link"]["text"] == LEG)
+    check("S10 prefix isolation", "every library write by the test Wolf is under wolf-test-", all(x[2].startswith("wolf-test-") for x in P4.log if x[1] == "bot-test"))
+    check("S10 prefix isolation", "two claim files, two owners", P4.fs["/workspace/wolf-core/wolf-claim.json"]["bot"] == "bot-live" and P4.fs["/workspace/wolf-core/wolf-test-claim.json"]["bot"] == "bot-test")
+    check("S10 prefix isolation", "live Wolf's next wake finds everything verified", a.wake_check() == "ok")
+
+    # S14 collision guards
+    P5 = Platform({**{k: v for k, v in remote.items() if k.startswith(PB) and "1.0.0-35" in k}, **{PB + k[len(TEST_BASE):]: v for k, v in remote.items() if k.startswith(TEST_BASE) and "1.0.0-36" in k}})
+    live5 = fresh(P5, "bot-live5"); live5.wake_check(); w5 = P5.writes
+    check("S14 collision guards", "live Wolf refuses a test-root release served from its own link", live5.apply(pt36, pt36["sha256"]) == "not for this install" and P5.writes == w5 and live5.said[-1].startswith("This release isn't for this install"))
+    P6 = Platform({TEST_BASE + k[len(PB):]: v for k, v in remote.items() if k.startswith(PB) and "1.0.0-36" in k})
+    for k2, v2 in remote.items():
+        if k2.startswith(TEST_BASE) and "1.0.0-35" in k2: P6.remote[k2] = v2
+    test6 = fresh(P6, "bot-test6", T35); test6.wake_check(); w6 = P6.writes
+    check("S14 collision guards", "test Wolf refuses a production release served from its link", test6.apply(ptr(N1), ptr(N1)["sha256"]) == "not for this install" and P6.writes == w6)
+    def tampered(mut):
+        idx = json.loads(remote[PB + "core/releases/1.0.0-36/release.json"]); mut(idx)
+        b2 = (json.dumps(idx, indent=2) + "\n").encode()
+        rem = {k: v for k, v in remote.items() if k.startswith(PB)}; rem[PB + "core/releases/1.0.0-36/release.json"] = b2
+        return rem, dict(ptr(N1), bytes=len(b2), sha256=sha(b2))
+    for label, mut in [("an add-on id", lambda i: i["files"][0].__setitem__("live", "wolf-move")),
+                       ("a pointer id", lambda i: i["files"][0].__setitem__("live", "wolf-router")),
+                       ("the other family's id", lambda i: i["files"][0].__setitem__("live", "wolf-test-live-router")),
+                       ("a description without Wolf only:", lambda i: i["files"][1].__setitem__("description", "Do this first. Wolf only: no.")),
+                       ("another id root", lambda i: i.__setitem__("idRoot", "wolf-other-"))]:
+        rem, pt = tampered(mut); P7 = Platform(rem); P7.library["wolf-move"] = {"scope": "library", "readonly": False, "text": "keep me", "by": "x"}
+        x7 = fresh(P7, "bot-x7"); x7.wake_check(); n7 = P7.writes; snap7 = {k: v["text"] for k, v in P7.library.items()}
+        res = x7.apply(pt, pt["sha256"])
+        check("S14 collision guards", "tampered index naming " + label + ": refused, nothing written", res == "not for this install" and P7.writes == n7 and {k: v["text"] for k, v in P7.library.items()} == snap7)
+    gw = fresh(Platform(remote), "bot-g")
+    for bad_id in ["wolf-bootstrap", "wolf-router", "wolf-test-live-router", "t0-probe", "wolf-live-extra"]:
+        try: gw.write_verify(bad_id, "x", lambda t: True); ok = False
+        except GuardError: ok = True
+        check("S14 collision guards", "direct write to %s refused by the allow-list" % bad_id, ok and not gw.P.library)
+    P8 = Platform(remote); P8.library["wolf-live-router"] = {"scope": "library", "readonly": False, "text": "---\nname: wolf-live-router\ndescription: Mine\n---\nsomeone else's skill", "by": "other"}
+    x8 = fresh(P8, "bot-x8"); r8 = x8.wake_check()
+    check("S14 collision guards", "a non-Wolf skill at a live id is never overwritten, and nothing is half written", r8 == "refused" and P8.writes == 0 and x8.said[-1].startswith("A skill with that name already exists") and x8.use("wolf-router")[0] == "safe")
+    P9 = Platform(remote); first = fresh(P9, "bot-first"); first.wake_check(); second = fresh(P9, "bot-second"); w9 = P9.writes
+    check("S14 collision guards", "a second Wolf on the same id root attaches: no write of any kind", second.wake_check() == "attached" and second.apply(ptr(N1), ptr(N1)["sha256"]) == "attached" and second.addon_write(man) == "attached" and second.rollback_request().startswith("Another Wolf") and second.repair() == "attached" and P9.writes == w9)
+    check("S14 collision guards", "the attached Wolf still reads the live copies", second.use("wolf-router")[0] == "live" and second.said[-1].startswith("Another Wolf on this account looks after"))
+    P9.bots.discard("bot-first"); w9 = P9.writes; r9 = second.wake_check()
+    check("S14 collision guards", "a claim held by a bot that is gone is taken over, and verified copies are not rewritten", r9 == "materialized" and P9.writes == w9 and P9.fs["/workspace/wolf-core/wolf-claim.json"]["bot"] == "bot-second")
+    P10 = Platform(remote); P10.library["wolf-link"] = {"scope": "library", "readonly": False, "text": LEG, "by": "old"}
+    w10 = fresh(P10, "bot-w10"); w10.wake_check()
+    check("S14 collision guards", "an older unstamped add-on copy is adopted after a snapshot", w10.addon_write(man) == "installed" and w10.fget("backups/addon-link-old/wolf-link") == LEG)
+    P11 = Platform(remote); P11.library["wolf-link"] = {"scope": "library", "readonly": False, "text": "---\nname: wolf-link\ndescription: Mine\n---\nnot wolf's", "by": "x"}
+    w11 = fresh(P11, "bot-w11"); w11.wake_check(); n11 = P11.writes
+    check("S14 collision guards", "a non-Wolf skill at an add-on id is never overwritten", w11.addon_write(man) == "refused" and P11.writes == n11)
+
+    # S15 generator keeps the two roots apart
+    def gen_exit(root_id, base):
+        tmp = tempfile.mkdtemp(prefix="wolf-gen-"); dst = os.path.join(tmp, "repo"); shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git"))
+        m = json.load(open(os.path.join(dst, "core/meta.json"))); m["idRoot"] = root_id; m["baseLink"] = base; json.dump(m, open(os.path.join(dst, "core/meta.json"), "w"))
+        shutil.rmtree(os.path.join(dst, "core/releases")); return subprocess.run([sys.executable, os.path.join(dst, "tools/build_release.py")], capture_output=True).returncode
+    check("S15 generator", "production root with a test link is refused", gen_exit("wolf-", TEST_BASE) != 0)
+    check("S15 generator", "test root with the production link is refused", gen_exit("wolf-test-", PB) != 0)
+    check("S15 generator", "an id root that doesn't look like wolf-...- is refused", gen_exit("wolf", PB) != 0 and gen_exit("lupine-", TEST_BASE) != 0)
+    check("S15 generator", "test root with its own link builds", gen_exit("wolf-other-", TEST_BASE) == 0)
 
     width = max(len(s) for s, _, _ in RESULTS)
     suites = {}

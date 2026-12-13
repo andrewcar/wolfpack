@@ -76,10 +76,11 @@ Options: "Install the link add-on" (recommended) and "Not now". The install fetc
 From core 1.0.0 (35) on, an installed Wolf updates himself in place. No reinstall, and no second Wolf to retire.
 
 - **What the template ships:** nine small skills. Eight are pointers named after the core skills (`wolf-router`, `wolf-wake`, and so on), and one is `wolf-bootstrap`, the kernel. Template skills are read-only, so they hold almost nothing that ever needs changing.
-- **First wake:** `wolf-bootstrap` downloads the release the template was built from, checks every file's size and sha256 against a pin inside the template, and saves Wolf's own editable copies (`wolf-live-router`, `wolf-live-wake`, and so on) for this bot only. Nothing is asked, because this is the version the owner just installed.
+- **First wake:** `wolf-bootstrap` downloads the release the template was built from, checks every file's size and sha256 against a pin inside the template, and saves Wolf's own editable copies (`wolf-live-router`, `wolf-live-wake`, and so on) in the owner's shared skill library, where every writable skill lives. Each is described as "Wolf only", so other bots ignore it. Nothing is asked, because this is the version the owner just installed.
 - **Every later update** is one card in Wolf's chat that shows the version, a one-line changelog, and the first 12 characters of the release index's sha256. Nothing changes until the owner taps Apply. Then the kernel downloads every file, checks every checksum, backs up the current copies, writes the new ones (the router last), reads each one back, runs a smoke test, and puts everything back on its own if any step fails. Wolf keeps the two most recent earlier versions, so "roll back" works.
 - **Checking for updates** happens only when the owner asks, or weekly if the owner says yes to the weekly-check card. That routine is created paused and turned on only on that yes.
 - **If a copy breaks,** Wolf repairs it from his backup or from the same release folder, and says one line. If he can't, the pointers keep him in a safe, read-only mode with one "Repair now?" card.
+- **Isolation:** all ids come from one id root (`wolf-` in the published build). A test build uses another root and its own link, so a test Wolf on the same account can't write a live Wolf's copies or add-ons, and a live Wolf refuses a release for another root. One claim file names the one Wolf that writes the shared copies; a second Wolf with the same root only reads them. Wolf never overwrites a skill that isn't his.
 - **Add-ons** are written through the same kernel, with a sha256 and size per skill in each add-on manifest.
 - **Older installs** (core 1.0.0 (34) and earlier) need one last fresh install of the Wolf template to get onto this path. After that, no more reinstalls.
 
@@ -88,6 +89,7 @@ From core 1.0.0 (35) on, an installed Wolf updates himself in place. No reinstal
 - `wolf-core-release.json`: a pointer to the latest release (version, changelog, kernel numbers, and the sha256 and size of that release's index).
 - `core/releases/<version>/release.json`: the index. Each core skill's live id, path, size, sha256, and description, plus the write order. A release folder never changes once published.
 - `core/src/`: the source of each core skill. `core/kernel/`: the kernel and the pointers' shared safe mode. `template/`: the nine template skills and the memory line the template ships, all generated.
+- **Test builds:** in a separate throwaway repo, set `idRoot` (for example `wolf-test-`) and `baseLink` in `core/meta.json`, then run the generator. It refuses a mismatched pair. Never publish a test build.
 - `tools/build_release.py` generates every release file, the pointer, the template skills, and the add-on checksums. `tools/scan.py` runs the leak, ID, and old-word scans. `tests/` holds the scenario suites.
 - `wolf-core-manifest.json` stays at 1.0.0 (34) for older installs, which can't apply the new layout in place.
 

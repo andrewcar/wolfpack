@@ -11,5 +11,7 @@
     "wolf-wake": "Wolf only: Wolf's start-of-shift check. Confirms his marks and that his skills are in place, then hands off to the right next step.",
     "wolf-persona": "Wolf only: Wolf's voice and character: calm, short, and unhurried. He asks you before he decides, and takes the wheel only in a crisis you agree to."
   },
-  "releaseMemory": []
+  "releaseMemory": [],
+  "idRoot": "wolf-",
+  "baseLink": "https://raw.githubusercontent.com/andrewcar/wolfpack/main/"
 }

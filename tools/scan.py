@@ -6,7 +6,7 @@ Old words are compared with the 0c99dab baseline: only NEW hits fail."""
 import os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHIP = ["template", "core/src", "core/kernel", "core/releases", "addons", "wolf-core-release.json", "README.md", "core/meta.json"]
-LEAK = re.compile(r"Andrew|Katie|BotBot|FleetBot|ChainBot|PressBot|Capgemini|andrewcar|gmail1|me\.com|mineclaw|notion\.com|#[0-9a-f]{8}\b|Austin"
+LEAK = re.compile(r"Andrew|Katie|BotBot|FleetBot|ChainBot|PressBot|Capgemini|andrewcar|gmail1|me\.com|mineclaw|notion\.com|#[0-9a-f]{8}\b|Austin|fleetswap"
                   r"|Daily Den|daily-den|Armchair|Dwigt|MoneyBot|Hearth|eggbot|UpdateBot|Swarmageddon|Polyrunner|zagan|Life Fleet|America/Chicago|Carvajal|Kevin|Erwin", re.I)
 ALLOW = re.compile(r"(https://)?(raw\.githubusercontent\.com|github\.com)/andrewcar/wolfpack[^\s\"')]*")
 IDS = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|github_pat_|ghp_[A-Za-z0-9]{20}|\bsk-[A-Za-z0-9]{16}|xai-[A-Za-z0-9]{16}|AKIA[0-9A-Z]{16}|-----BEGIN|x\.ai/bot/", re.I)
