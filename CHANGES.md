@@ -72,3 +72,9 @@ old-word baseline carried over unchanged: census x1, fleet x1
 4. On-platform test plan T1–T12 with a same-account "Wolf Test" copy.
 5. Stage the 9 template skills plus the memory line from `template/` only when the owner says so in Wolf's own chat. The owner publishes from View details.
 6. Not in this build: the separate "router line off the front card" change.
+
+## Dec 13 fix after the first on-platform run (T9)
+- Kernel: a deleted id is created, an existing id is updated (never update a missing id).
+- Kernel: an unstamped copy is replaced only if it is provably Wolf's: stamp, or his own owned.json record + this bot holds the claim + the description is the recorded one. The owner's text is saved to backups/edited/<n>/ first and named in one line. Anything else is refused as before.
+- Kernel: exact backup file names (backups/<version>/<live id>.md, sums.txt in sha256sum format) and owned.json.
+- Tests: sim 108/108 (new S16, T9 and T10e side by side, strict create/update platform model), desk checks 80/80.

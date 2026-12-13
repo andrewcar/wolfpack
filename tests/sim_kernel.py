@@ -34,15 +34,21 @@ class Platform:
         self.bots.add(bot); s = self.pointers.setdefault(bot, {})
         for d in os.listdir(os.path.join(root, "template/skills")):
             s[d] = {"scope": "template", "readonly": True, "text": open(os.path.join(root, "template/skills", d, "SKILL.md")).read()}
-    def update_skill(self, bot, name, text, scope=None):
+    def _put(self, op, bot, name, text, desc, scope):
         self.scopes.append(scope)
         if scope == "bot": raise WriteRefused("this bot cannot keep skills of its own")
         if name in self.pointers.get(bot, {}): raise WriteRefused("read-only")   # managed ids can't be shadowed
+        if op == "update" and name not in self.library:
+            raise WriteRefused('Not saved: no skill with id "%s" exists, or the new fields were invalid. Cursor-managed skills cannot be edited.' % name)
+        if op == "create" and name in self.library: raise WriteRefused('Not created: "%s" already exists.' % name)
         if self.refuse_all or name in self.refuse: raise WriteRefused("refused")
         if self.crash_after is not None and self.writes >= self.crash_after: raise SystemExit("crash")
         self.writes += 1
-        self.library[name] = {"scope": "library", "readonly": False, "text": text, "by": bot}
-        self.log.append(("write", bot, name)); self.last_written = name
+        self.library[name] = {"scope": "library", "readonly": False, "text": text, "by": bot, "desc": desc}
+        self.log.append((op, bot, name)); self.last_written = name
+    def update_skill(self, bot, name, text, scope=None, desc=None): self._put("update", bot, name, text, desc, scope)
+    def create_skill(self, bot, name, text, scope=None, desc=None): self._put("create", bot, name, text, desc, scope)
+    def delete_skill(self, name): self.library.pop(name, None)
     def load(self, bot, name):
         sk = self.pointers.get(bot, {}).get(name) or self.library.get(name)
         if not sk: return None
@@ -74,11 +80,11 @@ class Wolf:
         self.root, self.base = cfg["root"], cfg["base"]
         self.LIVE = {c: self.root + "live-" + c[5:] for c in CORE}
         self.addon_ids = {a: self.root + a[5:] for a in ADDONS}
-        self.mem = {}; self.cards = []; self.said = []; self.wolf_mode = False
+        self.mem = {}; self.cards = []; self.said = []; self.wolf_mode = False; self.edited_saved = []
         self.state = "/workspace/wolf-core/%s/" % bot
     # files
     def backup_versions(self):
-        return {k[len(self.state):].split("/")[1] for k in self.P.fs if k.startswith(self.state + "backups/")}
+        return {k[len(self.state):].split("/")[1] for k in self.P.fs if k.startswith(self.state + "backups/") and not k.startswith(self.state + "backups/edited/")}
     def fput(self, rel, data): self.P.fs[self.state + rel] = data
     def fget(self, rel): return self.P.fs.get(self.state + rel)
     def fdel_prefix(self, rel):
@@ -103,12 +109,33 @@ class Wolf:
         if st == "attached":
             self.said.append("Another Wolf on this account looks after the shared Wolf skills, so I changed nothing."); return "attached"
         self.P.fs[self.claim_key()] = {"bot": self.bot}; return "mine"   # none, mine, or take over from a bot that is gone
+    def owned(self): return self.fget("owned.json") or {}
+    def record_owned(self, name, back):
+        o = self.owned(); o[name] = {"sha256": sha(back), "description": self.P.library[name].get("desc")}; self.fput("owned.json", o)
+    def save(self, name, text, desc=None):
+        # the kernel's Write step: create when the id isn't in the library, update when it is
+        (self.P.update_skill if name in self.P.library else self.P.create_skill)(self.bot, name, text, desc=desc)
+    def known_good(self, text):
+        if text.startswith("<!-- wolf-addon"): return True
+        for k, v in self.mem.items():
+            if k.startswith("index:"):
+                ver = k[len("index:"):]
+                if any(verified(text, ver, f) for f in v[0]["files"]): return True
+        return False
+    def snapshot_if_edited(self, name):
+        cur = self.P.library.get(name)
+        if cur is None or name in self.addon_ids.values() or self.known_good(cur["text"]): return
+        n = len({k.split("/")[2] for k in self.P.fs if k.startswith(self.state + "backups/edited/")}) + 1
+        self.fput("backups/edited/%d/%s" % (n, name), cur["text"]); self.edited_saved.append((name, "backups/edited/%d/" % n))
     def may_overwrite(self, name):
         cur = self.P.library.get(name)
-        if cur is None: return True
+        if cur is None: return "new"
         t = cur["text"]
-        if t.startswith("<!-- wolf-core") or t.startswith("<!-- wolf-addon"): return True
-        return name in self.addon_ids.values() and t.startswith("---") and "description: Wolf only:" in t[:300]
+        if t.startswith("<!-- wolf-core") or t.startswith("<!-- wolf-addon"): return "stamp"
+        if name in self.addon_ids.values() and t.startswith("---") and "description: Wolf only:" in t[:300]: return "legacy"
+        rec = self.owned().get(name)
+        if rec and self.claim_peek() == "mine" and cur.get("desc") == rec["description"]: return "edited"   # his own copy, edited, stamp lost
+        return False
     def preflight(self, ids):
         allowed = set(self.LIVE.values()) | set(self.addon_ids.values())
         for n in ids:
@@ -126,11 +153,12 @@ class Wolf:
     def compose(self, idx, f, body):
         cur = self.P.load(self.bot, f["live"]); ov = overlay_of(cur)
         return stamp(idx["version"], f["live"], f["sha256"]) + "\n" + body + ("\n" + ov if ov else "")
-    def write_verify(self, name, text, check):
-        self.preflight([name])
-        self.P.update_skill(self.bot, name, text)
+    def write_verify(self, name, text, check, desc=None):
+        self.preflight([name]); self.snapshot_if_edited(name)
+        self.save(name, text, desc)
         back = self.P.load(self.bot, name); self.fput("readback/" + name, back)
         if not check(back): raise WriteRefused("readback not verified " + name)
+        self.record_owned(name, back)
     def smoke(self, idx):
         for f in idx["files"]:
             if not verified(self.P.load(self.bot, f["live"]), idx["version"], f): return False
@@ -159,7 +187,7 @@ class Wolf:
         for c in idx["writeOrder"]:
             f = byid[c]
             if not verified(self.P.load(self.bot, f["live"]), idx["version"], f):   # skip what is already verified
-                self.write_verify(f["live"], self.compose(idx, f, bodies[c]), lambda t, f=f: verified(t, idx["version"], f))
+                self.write_verify(f["live"], self.compose(idx, f, bodies[c]), lambda t, f=f: verified(t, idx["version"], f), f["description"])
             self.fget("journal.json")["done"].append(c)
         if not self.smoke(idx): raise WriteRefused("smoke")
         self.mem["index:" + idx["version"]] = (idx, pin["sha256"])
@@ -192,7 +220,7 @@ class Wolf:
         try:
             for c in idx["writeOrder"]:
                 f = byid[c]; self.fget("journal.json")["writing"] = c
-                self.write_verify(f["live"], self.compose(idx, f, bodies[c]), lambda t, f=f: verified(t, idx["version"], f))
+                self.write_verify(f["live"], self.compose(idx, f, bodies[c]), lambda t, f=f: verified(t, idx["version"], f), f["description"])
                 self.fget("journal.json")["done"].append(c); self.fget("journal.json")["writing"] = None; self.mem["update state"] = "apply %s step %d/8" % (idx["version"], len(self.fget("journal.json")["done"]))
             if not self.smoke(idx): raise WriteRefused("smoke")
         except WriteRefused as e:
@@ -200,7 +228,7 @@ class Wolf:
             self.cards.append(("The update didn't finish, so I put %s back. Try again?" % old, ["Try again (recommended)", "Skip"])); return "rolled back"
         self.mem["index:" + idx["version"]] = (idx, pointer["sha256"])
         self.commit(idx, pointer["sha256"], old); self.said.append("Applied Wolf core %s." % idx["version"]); return "applied"
-    def restore(self, ver, lid):
+    def restore(self, ver, lid, own_write=False):
         t = self.fget("backups/%s/%s" % (ver, lid)); sums = self.fget("backups/%s/sums.txt" % ver)
         if t is None or sha(t) != sums["files"][lid]:
             idx, _ = self.mem["index:" + ver]; f = [x for x in idx["files"] if x["live"] == lid][0]
@@ -209,12 +237,17 @@ class Wolf:
             t = stamp(ver, lid, f["sha256"]) + "\n" + b
         cur = self.P.load(self.bot, lid)
         if cur is not None and sha(cur) == sha(t): return  # already matches the backup: that write never landed
-        self.P.update_skill(self.bot, lid, t)
-        if self.P.load(self.bot, lid) != t: raise WriteRefused("restore readback")
+        self.preflight([lid])
+        if not own_write: self.snapshot_if_edited(lid)   # a copy Wolf wrote in this run (named in the journal) is his own, not an owner edit
+        idx0, _ = self.mem["index:" + ver]; desc = [x for x in idx0["files"] if x["live"] == lid][0]["description"]
+        self.save(lid, t, desc)
+        back = self.P.load(self.bot, lid)
+        if back != t: raise WriteRefused("restore readback")
+        self.record_owned(lid, back)
     def rollback_auto(self):
         j = self.fget("journal.json")
         touched = ([j["writing"]] if j.get("writing") else []) + list(reversed(j["done"]))
-        for c in touched: self.restore(j["from"], self.LIVE[c])
+        for c in touched: self.restore(j["from"], self.LIVE[c], own_write=True)
         self.fdel_prefix("journal.json"); self.fdel_prefix("tmp/"); self.mem["update state"] = "idle"
     def rollback_request(self):
         if self.claim() == "attached": return self.said[-1]
@@ -230,7 +263,7 @@ class Wolf:
         return "Back on Wolf core %s." % prev
     def repair(self):
         if self.claim() == "attached": return "attached"
-        fixed = False
+        fixed = False; es = len(self.edited_saved); refused = False
         j = self.fget("journal.json")
         if j:
             if j["op"] == "materialize": self.fdel_prefix("journal.json"); return self.materialize()
@@ -239,8 +272,12 @@ class Wolf:
         if ver is None: return self.materialize()
         idx, _ = self.mem["index:" + ver]
         for f in idx["files"]:
-            if not verified(self.P.load(self.bot, f["live"]), ver, f): self.restore(ver, f["live"]); fixed = True
-        if fixed: self.said.append("I repaired my skills; nothing else changed.")
+            if not verified(self.P.load(self.bot, f["live"]), ver, f):
+                try: self.restore(ver, f["live"]); fixed = True
+                except GuardError: refused = True
+        if refused: return "refused"
+        if len(self.edited_saved) > es: self.said.append("I restored %s. Your edited copy is saved in %s." % (self.edited_saved[-1][0], self.edited_saved[-1][1]))
+        elif fixed: self.said.append("I repaired my skills; nothing else changed.")
         return "fixed" if fixed else "ok"
     def wake_check(self):
         if self.claim_peek() == "attached": return "attached"
@@ -261,7 +298,7 @@ class Wolf:
             cur = self.P.library.get(aid)
             if cur: self.fput("backups/addon-%s-%s/%s" % (man["template"].split(": ")[1], "old", aid), cur["text"])
             t = "<!-- wolf-addon %s %s | %s | sha256 %s -->\n%s" % (man["template"].split(": ")[1], man["version"], aid, s["sha256"][:16], s["body"])
-            self.write_verify(aid, t, lambda x, s=s: sha(body_region(x)) == s["sha256"])
+            self.write_verify(aid, t, lambda x, s=s: sha(body_region(x)) == s["sha256"], s.get("description", "Wolf only: add-on skill."))
         return "installed"
     # pointer behavior and replies
     def use(self, entry):
@@ -428,7 +465,7 @@ def main():
     P.remote = remote
     check("S4 broken live copy", "Repair now restores from the release folder", w.repair() == "fixed" and verified(P.load(w.bot, "wolf-live-router"), "1.0.0 (36)", [f for f in idx36["files"] if f["id"] == "wolf-router"][0]))
     P.skills[w.bot]["wolf-live-council"]["text"] = "<!-- wolf-core 1.0.0 (36) | wolf-live-council | sha256 x -->\nedited"
-    check("S4 broken live copy", "hand-edited copy repaired from backup with one line", w.repair() == "fixed" and w.said[-1].startswith("I repaired"))
+    check("S4 broken live copy", "hand-edited copy (stamp kept) repaired, edited text saved first, one line", w.repair() == "fixed" and w.said[-1].startswith("I restored wolf-live-council. Your edited copy is saved in backups/edited/"))
 
     # S7 add-on through the same writer
     man = json.load(open(os.path.join(ROOT, "addons/link/wolf-addon-link-manifest.json")))
@@ -525,6 +562,38 @@ def main():
     P11 = Platform(remote); P11.library["wolf-link"] = {"scope": "library", "readonly": False, "text": "---\nname: wolf-link\ndescription: Mine\n---\nnot wolf's", "by": "x"}
     w11 = fresh(P11, "bot-w11"); w11.wake_check(); n11 = P11.writes
     check("S14 collision guards", "a non-Wolf skill at an add-on id is never overwritten", w11.addon_write(man) == "refused" and P11.writes == n11)
+
+    # S16 T9 and T10e side by side: an owner-edited copy of his own vs a foreign stand-in
+    P12 = Platform(remote); w12 = fresh(P12, "bot-w12"); w12.wake_check()
+    check("S16 edited vs foreign", "every write of the first install is a create", [x[0] for x in P12.log] == ["create"] * 8)
+    P12.delete_skill("wolf-live-council"); r12 = w12.wake_check()
+    check("S16 edited vs foreign", "T9a: a deleted id is restored with create, not update", r12 == "fixed" and P12.log[-1][:3] == ("create", "bot-w12", "wolf-live-council") and w12.said[-1].startswith("I repaired"))
+    try: P12.update_skill("bot-w12", "wolf-live-extra", "x"); platform_refuses = False
+    except WriteRefused as e: platform_refuses = str(e).startswith('Not saved: no skill with id "wolf-live-extra" exists')
+    check("S16 edited vs foreign", "model: update on a missing id is refused with the T9 error text", platform_refuses)
+    P12.library["wolf-live-persona"]["text"] = "edited"   # the owner's edit: stamp lost, description kept
+    w12.said.clear(); r12 = w12.wake_check(); idx12, _ = w12.mem["index:1.0.0 (35)"]
+    check("S16 edited vs foreign", "T9b: an edited copy of his own (no stamp, same description) is restored", r12 == "fixed" and verified(P12.load("bot-w12", "wolf-live-persona"), "1.0.0 (35)", [f for f in idx12["files"] if f["id"] == "wolf-persona"][0]))
+    check("S16 edited vs foreign", "T9b: the owner's edit is saved before it is replaced, and told in one line", w12.fget("backups/edited/1/wolf-live-persona") == "edited" and w12.said[-1].startswith("I restored wolf-live-persona. Your edited copy is saved in backups/edited/1/"))
+    P12.delete_skill("wolf-live-council"); P12.create_skill("bot-other", "wolf-live-council", "not wolf's", desc="Mine"); n12 = P12.writes
+    r12 = w12.wake_check()
+    check("S16 edited vs foreign", "T10e: a foreign stand-in at the same id is refused, untouched, 0 writes", r12 == "refused" and P12.writes == n12 and P12.library["wolf-live-council"]["text"] == "not wolf's" and w12.said[-1].startswith("A skill with that name already exists"))
+    check("S16 edited vs foreign", "T10e: refusal leaves that skill in safe mode with one repair card", w12.use("wolf-council")[0] == "safe" and len([c for c in w12.cards if c[0].startswith("My Wolf skills")]) == 1)
+    P12.delete_skill("wolf-live-council"); r12 = w12.wake_check()
+    check("S16 edited vs foreign", "T10e: once the stand-in is removed the skill is created again", r12 == "fixed" and P12.log[-1][0] == "create")
+    P12.library["wolf-live-persona"]["text"] = "edited"; P12.library["wolf-live-persona"]["desc"] = "Mine"; n12 = P12.writes
+    check("S16 edited vs foreign", "edited text but a different description: refused, nothing written", w12.wake_check() == "refused" and P12.writes == n12 and P12.library["wolf-live-persona"]["text"] == "edited")
+    P12.library["wolf-live-persona"]["desc"] = idx12["files"][7]["description"]
+    P13 = Platform(remote); a13 = fresh(P13, "bot-a13"); a13.wake_check(); b13 = fresh(P13, "bot-b13"); P13.bots.discard("bot-a13")
+    P13.library["wolf-live-persona"]["text"] = "edited"; n13 = P13.writes; r13 = b13.wake_check()
+    check("S16 edited vs foreign", "a Wolf with no record of writing the copy (after a takeover) refuses an unstamped one", r13 == "refused" and P13.writes == n13 and P13.library["wolf-live-persona"]["text"] == "edited")
+    P14 = Platform(remote); w14 = fresh(P14, "bot-w14"); w14.wake_check(); P14.library["wolf-live-persona"]["text"] = "edited"
+    P14.fs["/workspace/wolf-core/wolf-claim.json"] = {"bot": "bot-someone"}; P14.bots.add("bot-someone"); n14 = P14.writes
+    check("S16 edited vs foreign", "an edited copy is not restored while another Wolf holds the claim", w14.wake_check() == "attached" and P14.writes == n14)
+    P15 = Platform(remote); w15 = fresh(P15, "bot-w15"); w15.wake_check(); P15.library["wolf-live-persona"]["text"] = "edited"
+    w15.fdel_prefix("owned.json"); n15 = P15.writes
+    check("S16 edited vs foreign", "no ownership record, no restore of an unstamped copy", w15.wake_check() == "refused" and P15.writes == n15)
+    check("S16 edited vs foreign", "owned.json lists only the eight ids Wolf wrote", set(w12.owned()) == set(w12.LIVE.values()))
 
     # S15 generator keeps the two roots apart
     def gen_exit(root_id, base):
