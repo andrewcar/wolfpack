@@ -4,7 +4,7 @@
 Outputs (all generated, never hand-edited):
   core/releases/<semver>-<N>/<live id>.md + release.json   (immutable once published)
   wolf-core-release.json                                    (pointer to the latest release)
-  template/skills/<name>/SKILL.md                           (8 pointers + wolf-bootstrap, with the install pin)
+  template/skills/<name>/SKILL.md                           (8 pointers + wolf-first-run + wolf-bootstrap, with the install pin)
   template/memory.txt                                       (memory lines the template ships)
   addons/*/wolf-addon-*-manifest.json                       (adds sha256 + bytes per skill body)
 Usage: python3 tools/build_release.py [--check]
@@ -18,6 +18,13 @@ CORE = ["wolf-router", "wolf-wake", "wolf-intake", "wolf-roster",
         "wolf-getting-started", "wolf-updates", "wolf-council", "wolf-persona"]
 WRITE_ORDER = ["wolf-persona", "wolf-roster", "wolf-council", "wolf-intake",
                "wolf-getting-started", "wolf-wake", "wolf-updates", "wolf-router"]
+# Template-only skill: the first-run entry the template names as its getting-started skill. The platform
+# only accepts a getting-started skill that is one of the staging bot's own, so it needs its own name; it
+# is not a core skill (no live copy of its own) and forwards to the live copy of wolf-getting-started.
+FIRST_RUN = "wolf-first-run"
+FIRST_RUN_TARGET = "wolf-getting-started"
+FIRST_RUN_DESC = ("Wolf only: Wolf's very first conversation with a new owner right after install. "
+                  "It starts the intro by following Wolf's own copy of wolf-getting-started.")
 KERNEL = 1
 MIN_KERNEL = 1
 BOOT_DESC = ("Wolf only: Wolf's kernel and the only writer of his own skills. Load it at the start of every wake, "
@@ -35,14 +42,15 @@ def live_id(root, name): return root + "live-" + name[len("wolf-"):]
 def config_block(root, base, pin):
     return ("- id root: %s\n- base link: %s\n- install pin: %s\n" % (root, base, pin))
 
-def stub_body(root, name, safe):
-    lid = live_id(root, name)
+def stub_body(root, name, safe, target=None):
+    lid = live_id(root, target or name)
     q = lambda x: BT + x + BT
-    return ("# %s (pointer)\n\nThis is the template's pointer for %s. The real skill is Wolf's own editable copy, %s.\n\n"
+    what = ("the template's pointer for " + name) if not target else "the template's first-run entry, which holds no content of its own"
+    return ("# " + name + " (pointer)\n\nThis is " + what + ". The real skill is Wolf's own editable copy, " + q(lid) + ".\n\n"
             "1. Load %s with the Skill tool and follow only it. If you are already following %s, ignore this skill.\n"
             "2. If %s is missing, won't load, or doesn't start with a %s stamp line, load %s and run Repair (on a first-ever wake, that writes the live copies), then go back to step 1.\n"
             "3. If Repair can't finish, follow Safe mode.\n\n"
-            % (name, name, q(lid), q(lid), q(lid), q(lid), q("wolf-core"), q("wolf-bootstrap"))) + safe
+            % (q(lid), q(lid), q(lid), q("wolf-core"), q("wolf-bootstrap"))) + safe
 
 def main(check=False):
     meta = json.loads(rd("core/meta.json"))
@@ -95,6 +103,8 @@ def main(check=False):
     for name in CORE:
         outputs["template/skills/%s/SKILL.md" % name] = "---\nname: %s\ndescription: %s\n---\n%s" % (
             name, json.dumps(meta["descriptions"][name], ensure_ascii=False), stub_body(root, name, safe))
+    outputs["template/skills/%s/SKILL.md" % FIRST_RUN] = "---\nname: %s\ndescription: %s\n---\n%s" % (
+        FIRST_RUN, json.dumps(FIRST_RUN_DESC, ensure_ascii=False), stub_body(root, FIRST_RUN, safe, FIRST_RUN_TARGET))
     kernel = rd("core/kernel/wolf-bootstrap.md")
     assert kernel.count("{{CONFIG}}") == 1
     outputs["template/skills/wolf-bootstrap/SKILL.md"] = "---\nname: wolf-bootstrap\ndescription: %s\n---\n%s" % (

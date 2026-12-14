@@ -10,7 +10,7 @@ Generated with the template. These are the only places these values live; everyt
 {{CONFIG}}
 
 ## What it manages
-- **Template pointers (read-only, managed by the platform):** wolf-router, wolf-wake, wolf-intake, wolf-roster, wolf-getting-started, wolf-updates, wolf-council, wolf-persona. Each only points to its live copy. They can't be written or shadowed. Never try.
+- **Template pointers (read-only, managed by the platform):** wolf-router, wolf-wake, wolf-intake, wolf-roster, wolf-getting-started, wolf-updates, wolf-council, wolf-persona, and wolf-first-run (the template's first-run entry; it points to the live copy of wolf-getting-started). Each only points to its live copy. They can't be written or shadowed. Never try.
 - **Live core (Wolf's own editable copies):** one per core skill, with the id **<id root>live-<name>**, where <name> is the core name without "wolf-" (router becomes <id root>live-router). They sit in the owner's shared skill library, next to every other writable skill, so every bot of the owner can see them. Each one's description starts with "Wolf only:", so other bots ignore it. Written only here.
 - **Add-on skills** (wolf-move, wolf-newspaper, wolf-storage, wolf-podcast, wolf-link), in the same library: the id is **<id root><name>** (with the id root above, exactly the listed name). Written only here, through Add-on write.
 - A test Wolf is built with another id root, so its live ids and add-on ids never match a live Wolf's.

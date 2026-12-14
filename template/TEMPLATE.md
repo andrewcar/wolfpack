@@ -1,5 +1,7 @@
 # What goes into the next published template (core 1.0.0 (36))
 
+Set the template's getting-started skill to **wolf-first-run**, not wolf-getting-started. The platform only accepts a getting-started skill that is one of the staging bot's own, and the staging Wolf's wolf-getting-started is a locked template copy. So the staging Wolf first saves wolf-first-run as a new skill of his own (UpdateSkill, text from `template/skills/wolf-first-run/SKILL.md`), then calls CreateBotShareJson with all ten skills and `gettingStarted: {skill: "wolf-first-run"}`.
+
 Generated skills (copy exactly; do not hand-edit, run `python3 tools/build_release.py`):
 
 | Skill | File | Notes |
@@ -13,10 +15,11 @@ Generated skills (copy exactly; do not hand-edit, run `python3 tools/build_relea
 | wolf-updates | `template/skills/wolf-updates/SKILL.md` | Pointer |
 | wolf-council | `template/skills/wolf-council/SKILL.md` | Pointer |
 | wolf-persona | `template/skills/wolf-persona/SKILL.md` | Pointer |
+| wolf-first-run | `template/skills/wolf-first-run/SKILL.md` | Template-only first-run entry (the getting-started skill). Forwards to wolf-live-getting-started; has no live copy of its own and is not in the release index. |
 
 Memory the template ships: the one line in `template/memory.txt` (replaces the old `Watching: Wolf core` line that named `wolf-core-manifest.json`).
 
-Before staging, the release folder `core/releases/1.0.0-35/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
+Before staging, the release folder `core/releases/1.0.0-36/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
 
 Description, marks, voice and instructions of the template are unchanged by this release (the separate router-line move is its own change).
 
