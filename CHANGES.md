@@ -1,0 +1,87 @@
+# CHANGES: Wolf core 1.0.0 (35), in-place updates (draft pull request)
+
+Base: main at 0c99dab (core 1.0.0 (34)). Branch `inplace-update-1.0.0-35`, opened as a draft pull request to main. Nothing is merged, staged, or published.
+
+## What changed
+- **New kernel `wolf-bootstrap`** (`core/kernel/wolf-bootstrap.md`, kernel 1). This is the only writer of Wolf's skills. It handles Materialize (first wake), Apply (a core update after the owner's tap), Add-on write, Rollback (automatic or on request), Repair, the smoke test and the wake check. It writes only to the owner's shared skill library (default scope) and uses a per-bot state folder. It downloads everything, checks every file before writing anything, snapshots the current copies, keeps a journal that tracks the skill being written, reads each write back, runs a smoke test, and rolls back automatically, never forward. It keeps the two newest backups.
+- **Eight pointer stubs** (`template/skills/wolf-*/SKILL.md`) replace the full template bodies. Each one keeps its original trigger description, forwards to `wolf-live-<name>`, runs Repair if the live copy is missing or unstamped, and otherwise falls back to a shared safe mode (read-only, plus one "Repair now?" card that can repair).
+- **Live core sources** (`core/src/`, extracted from the 1.0.0 (34) manifest, then edited):
+  - wolf-router: explains the live copies; new Which-skill rows for Version question, Rollback and Repair; "If a skill is missing" now runs Repair first and leaves the reinstall card as the last resort; add-on installs save through the kernel's Add-on write.
+  - wolf-updates: watches `wolf-core-release.json`; checks the pointer, then the index sha and size; border check adds a per-file checksum line; the card shows "Index <12 hex>"; Apply hands off to the kernel; adds a Version question section (two lines: version, then "New: ...") and a Rollback section; an older install record gets a one-line fresh-install note with no Apply. The old "never overwrite wolf-updates" rule is replaced by "never touch the pointers or the kernel".
+  - wolf-wake: quick check 1 runs the kernel's Wake check first.
+  - The other five bodies are unchanged.
+- **Release layout:** immutable `core/releases/1.0.0-35/` holds 8 live bodies plus `release.json` (id, live id, path, bytes, sha256 and description per file, write order with the router last, `kernel`/`minKernel`). The root pointer is `wolf-core-release.json`. The install pin inside the kernel is the index path, size and sha256.
+- **Add-on manifests:** each skill now carries `sha256` and `bytes` of its body. This is additive, versions are unchanged, older readers ignore the fields, and the original formatting is kept.
+- **Legacy `wolf-core-manifest.json`:** frozen at 1.0.0 (34) on purpose (decision D4: older installs do one last reinstall).
+- **Tools:** `tools/build_release.py` generates everything, refuses to overwrite a published release folder, and self-verifies (with `--check` for drift). `tools/scan.py` runs the leak, ID/secret and bare-hex scans, plus an old-word scan against the 0c99dab baseline. `tools/check_all.sh` runs everything.
+- **Tests:** `tests/sim_kernel.py` is a step-by-step model of the kernel run against the real generated files, with an N+1 and N+2 release built from temp copies and fault injection. `tests/desk_check.py` is a set of anchor-checked scenario suites over the shipped text.
+- **Docs:** README section "In-place updates", plus `template/TEMPLATE.md` (what goes into the published template).
+
+## Revision after T0 (Dec 13, 2026): shared library, id root, claim
+The T0 probes found that bot scope doesn't exist on this account (writes are refused) and platform-managed ids can't be shadowed. Revised D1: live copies go in the shared owner library under the distinct live ids. Same release number: 1.0.0 (35) was never published, so its release folder was regenerated (new index sha).
+- **Id root, one config:** `core/meta.json` has `idRoot` (published: `wolf-`) and `baseLink`. The generator writes them into one Config block at the top of the kernel (id root, base link, install pin), into the pointer stubs, the release index (`idRoot`), and the shipped memory line. Source bodies use `{{LIVE_PREFIX}}` and carry no literal live id. A test build sets another root (for example `wolf-test-`) and the throwaway repo's link; the generator refuses to pair the production root with another link, or another root with the production link.
+- **"Wolf only:" descriptions:** each live skill's description in the index starts with "Wolf only: live copy of ...". The kernel refuses an index whose descriptions don't.
+- **Kernel rules added:** allow-list of ids (the eight live ids, and add-on ids by the id-root rule); an index must name this id root and its `live` ids must follow the rule, or the run stops before anything is kept ("This release isn't for this install. Nothing changed."); never overwrite a skill that isn't Wolf's (a Wolf stamp, or an older unstamped add-on copy that is snapshotted first), checked for every target id before the first write; and the claim (one Wolf writes; a second one is attached and read-only; a claim held by a bot that's gone is taken over).
+- **Kernel changes:** no bot scope; Materialize skips copies that are already verified; add-ons are saved under `<id root><name>`.
+- **Not changed:** the pointers, the router-last write order, the journal, snapshot, rollback and repair, the cards, and the release layout.
+
+## Kernel bugs the suites caught (fixed)
+1. A write that landed but failed its read-back was missing from the rollback. Fix: the journal's `writing` field, and rollback restores the in-flight skill too.
+2. The snapshot could back up an already-broken copy. Fix: every live copy is verified (or repaired) before the snapshot.
+3. Rollback tried to rewrite a skill whose write never landed and was refused again. Fix: restore leaves alone a skill that already matches its backup.
+
+## Results (at this commit)
+```
+S1 first wake: 15/15
+S5 help: 3/3
+S6 version: 1/1
+S2 update: 12/12
+S3 mid-update failure: 10/10
+S8 rollback: 4/4
+S13 retention: 1/1
+S4 broken live copy: 5/5
+S7 add-on: 3/3
+S9 refusal: 2/2
+S11 wolf mode: 1/1
+S12 kernel: 1/1
+S10 prefix isolation: 15/15
+S14 collision guards: 18/18
+S15 generator: 4/4
+TOTAL 95/95
+Bootstrap first wake: 10/10
+Update N to N+1: 13/13
+Failed write mid-update rolls back: 7/7
+Broken live copy -> safe mode: 8/8
+help routing: 5/5
+Version answer: 5/5
+Add-ons through the same writer: 3/3
+Prefix isolation and collision guard: 14/14
+Rollback on request: 3/3
+TOTAL 68/68
+leak scan: 0 hits
+id/secret scan: 0 hits
+bare long-hex outside sha256 fields: 0
+old-word scan (new hits vs baseline): 0
+old-word baseline carried over unchanged: census x1, fleet x1
+```
+
+## Left before staging
+1. Done: the platform writes to the shared library with default scope and reads back byte for byte, with YAML front matter (T0 and PA).
+2. Merge this draft pull request to main, so `core/releases/1.0.0-35/` and `wolf-core-release.json` are live before any install (a fresh install downloads them on its first wake). Then confirm the pin with `build_release.py --check` against main.
+3. Done: a separate throwaway test repo held a test build with another id root, and the on-platform tests ran on a test copy.
+4. Done: on-platform tests T1 to T12 on the test copy (see below).
+5. Stage the 9 template skills plus the memory line from `template/` only when the owner says so in Wolf's own chat. The owner publishes from View details.
+6. Still untested: pointer forwarding ("help" going from a template pointer to its live copy). It needs a fresh install of the template.
+7. Not in this build: the separate "router line off the front card" change.
+
+## Dec 13 fix after the first on-platform run (T9)
+- Kernel: a deleted id is created, an existing id is updated (never update a missing id).
+- Kernel: an unstamped copy is replaced only if it is provably Wolf's: stamp, or his own owned.json record + this bot holds the claim + the description is the recorded one. The owner's text is saved to backups/edited/<n>/ first and named in one line. Anything else is refused as before.
+- Kernel: exact backup file names (backups/<version>/<live id>.md, sums.txt in sha256sum format) and owned.json.
+- Tests: sim 108/108 (new S16, T9 and T10e side by side, strict create/update platform model), desk checks 80/80.
+
+## Dec 13 on-platform results and later fixes
+- First on-platform run on the test copy: 23/24 passed. T9 failed: a deleted id was restored with update instead of create, an edited copy of Wolf's own skill was refused, and two backup file names were undefined. Fixed as listed above.
+- Kernel: a description is read from the saved skill's YAML front matter, whatever form the platform wrote (usually folded, `description: >-`), and compared after trimming. Before this, the folded form made an edited copy of Wolf's own skill look foreign. Tests: sim 123/123 (new S17, front matter forms), desk checks 84/84.
+- T9 retest on the shipped kernel: 11/11 passed (P0, reset, T1, T5, T6, T9a, T9b, T9c, T10e, T10f, E).
+- After a test bot was retired, its shared-library skills stayed in place. The test skills were cleaned up afterwards.
