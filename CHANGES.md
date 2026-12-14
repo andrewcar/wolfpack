@@ -85,3 +85,9 @@ old-word baseline carried over unchanged: census x1, fleet x1
 - Kernel: a description is read from the saved skill's YAML front matter, whatever form the platform wrote (usually folded, `description: >-`), and compared after trimming. Before this, the folded form made an edited copy of Wolf's own skill look foreign. Tests: sim 123/123 (new S17, front matter forms), desk checks 84/84.
 - T9 retest on the shipped kernel: 11/11 passed (P0, reset, T1, T5, T6, T9a, T9b, T9c, T10e, T10f, E).
 - After a test bot was retired, its shared-library skills stayed in place. The test skills were cleaned up afterwards.
+
+## 1.0.0 (36): fallback when the library folder is out of date
+- Finding: the copy of the shared skill library on this computer can be stale, so looking in the folder can pick update for an id the platform no longer has ("no skill with id ... exists"), or create for an id the platform still has.
+- Kernel, Write: the folder is only a hint. If update is refused because the id doesn't exist, retry once as create with the same text. If create is refused because the id already exists, re-check the allow-list, the claim and the never-overwrite rule on the skill as it is now, and only if they pass retry once as update. No other error is retried, and never more than once. Read-back verification is unchanged.
+- Release: new folder `core/releases/1.0.0-36/`; the pointer `wolf-core-release.json` and the install pin name 36. `core/releases/1.0.0-35/` is unchanged, for rollback. The kernel itself ships with the template, so the fallback reaches an installed Wolf only with the new template.
+- Tests: sim 132/132 (new S18, stale folder), desk checks 88/88.

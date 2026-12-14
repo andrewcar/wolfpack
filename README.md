@@ -4,7 +4,7 @@ Public version manifests for Wolf, a Grok Bot that keeps a pack of bots running 
 
 ## Files
 
-- `wolf-core-release.json` — the pointer to the latest core release, version 1.0.0 (35). The release itself is in `core/releases/1.0.0-35/` (see In-place updates).
+- `wolf-core-release.json` — the pointer to the latest core release, version 1.0.0 (36). The release itself is in `core/releases/1.0.0-36/` (see In-place updates).
 - `wolf-core-manifest.json` — the eight core skills in the older single-file format, frozen at version 1.0.0 (34) for older installs.
 - `addons/move/wolf-addon-move-manifest.json` — the optional move add-on (moves a pack between accounts, safely), version 1.0.0 (1).
 - `addons/newspaper/wolf-addon-newspaper-manifest.json` — the optional newspaper add-on (a daily paper about the owner's day and pack, one paper at a time), version 1.0.0 (4).
