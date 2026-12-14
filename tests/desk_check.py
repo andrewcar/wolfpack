@@ -79,7 +79,10 @@ SUITES = {
   ("pointer: Repair fails -> Safe mode", P("wolf-router"), ["If Repair can't finish, follow Safe mode."]),
   ("safe mode: read-only, no improvising", P("wolf-router"), ["Never improvise this skill's job", "Do only read-only things"]),
   ("safe mode: one repair card that can repair", P("wolf-router"), ['"My Wolf skills need a repair. Repair now?"', '"Repair now" (recommended)', "run Repair"]),
-  ("safe mode in all eight pointers", None, None),
+  ("safe mode in all nine pointers", None, None),
+  ("first-run entry forwards to the live getting-started copy", P("wolf-first-run"), ["name: wolf-first-run", "Load " + BT + "wolf-live-getting-started" + BT + " with the Skill tool and follow only it", "load " + BT + "wolf-bootstrap" + BT + " and run Repair"]),
+  ("template names wolf-first-run as its getting-started skill, with the staging steps", "template/TEMPLATE.md", ["getting-started skill to **wolf-first-run**", "wolf-first-run"]),
+  ("kernel lists wolf-first-run among the read-only pointers", K, ["and wolf-first-run (the template's first-run entry"]),
   ("safe mode: routines deferred", P("wolf-intake"), ["A routine that fires in safe mode doesn't run"]),
   ("repair puts back the installed version only", K, ["they never move to a newer one"]),
   ("router: Repair before the reinstall card", R, ["load wolf-bootstrap and run Repair first"]),
@@ -137,7 +140,7 @@ def main():
                 good = (VN <= 35 or os.path.exists(os.path.join(ROOT, prev))) and json.load(open(os.path.join(ROOT, "wolf-core-release.json")))["release"] == VDIR + "release.json"
             elif path is None:  # all eight pointers carry the same safe mode
                 safe = open(os.path.join(ROOT, "core/kernel/pointer-safe-mode.md")).read()
-                good = all(safe in open(os.path.join(ROOT, P(n))).read() for n in ["wolf-router","wolf-wake","wolf-intake","wolf-roster","wolf-getting-started","wolf-updates","wolf-council","wolf-persona"])
+                good = all(safe in open(os.path.join(ROOT, P(n))).read() for n in ["wolf-router","wolf-wake","wolf-intake","wolf-roster","wolf-getting-started","wolf-updates","wolf-council","wolf-persona","wolf-first-run"])
             else:
                 text = open(os.path.join(ROOT, path)).read()
                 missing = [a for a in anchors if sub(a) not in text]

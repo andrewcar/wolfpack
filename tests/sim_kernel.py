@@ -441,6 +441,7 @@ def main():
     check("S1 first wake", "memory live core 35 prev none", w.mem["live core"].startswith("" + V(0) + " | index sha") and "prev none" in w.mem["live core"])
     check("S1 first wake", "journal cleared, state idle", w.fget("journal.json") is None and w.mem["update state"] == "idle")
     check("S1 first wake", "pointers untouched", all(P.skills[w.bot][c]["scope"] == "template" for c in CORE))
+    check("S1 first wake", "first-run entry is a read-only template pointer, never written, no live copy of its own", P.skills[w.bot]["wolf-first-run"]["readonly"] and "wolf-live-first-run" not in P.library and "wolf-first-run" not in P.library)
     check("S1 first wake", "second wake is a no-op", w.wake_check() == "ok" and not w.said)
     # pin tamper on first wake
     P2 = Platform(dict(remote)); w2 = fresh(P2, "bot-t2"); w2.pin = dict(w2.pin, sha256="0" * 64)
