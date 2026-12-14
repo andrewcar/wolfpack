@@ -5,10 +5,12 @@ It runs the real generated release files (and an N+1 release built from a temp c
 skill store, file system, and network with fault injection. Each check names the kernel section it
 exercises. This is a desk check of the procedure, not a test of the live platform (T0 covers that).
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from fmdesc import front_matter_description, norm_desc, same_desc
 CORE = ["wolf-router", "wolf-wake", "wolf-intake", "wolf-roster", "wolf-getting-started", "wolf-updates", "wolf-council", "wolf-persona"]
 LIVE = {c: "wolf-live-" + c[5:] for c in CORE}   # production id root
 ADDONS = ["wolf-move", "wolf-newspaper", "wolf-storage", "wolf-podcast", "wolf-link"]
@@ -44,6 +46,7 @@ class Platform:
         if self.refuse_all or name in self.refuse: raise WriteRefused("refused")
         if self.crash_after is not None and self.writes >= self.crash_after: raise SystemExit("crash")
         self.writes += 1
+        if desc is None and name in self.library: desc = disk_desc(self.library[name])   # a body-only update keeps the description
         self.library[name] = {"scope": "library", "readonly": False, "text": text, "by": bot, "desc": desc}
         self.log.append((op, bot, name)); self.last_written = name
     def update_skill(self, bot, name, text, scope=None, desc=None): self._put("update", bot, name, text, desc, scope)
@@ -59,6 +62,27 @@ class Platform:
     def fetch(self, url):
         if url not in self.remote: raise FetchFailed(url)
         return self.remote[url]
+
+def platform_file(name, desc, body, style="folded", nl="\n"):
+    """What the library keeps on disk: front matter (the platform folds long descriptions: `description: >-`) and the body."""
+    desc = "" if desc is None else desc
+    if style == "folded":
+        lines = textwrap.wrap(desc, 76, break_long_words=False, break_on_hyphens=False) or [""]
+        fm = "description: >-" + "".join("\n  " + l for l in lines) if desc else "description: ''"
+    elif style == "double": fm = "description: " + json.dumps(desc, ensure_ascii=False)
+    elif style == "single": fm = "description: '" + desc.replace("'", "''") + "'"
+    elif style == "literal": fm = "description: |-" + "".join("\n  " + l for l in (desc.split("\n") or [""]))
+    else: fm = "description: " + desc
+    out = "---\nname: %s\n%s\n---\n%s" % (name, fm, body)
+    return out.replace("\n", nl)
+def disk_file(sk, name="skill"):
+    """The SKILL.md as it sits in the library. A skill put there by hand with its own front matter is kept as is."""
+    t = sk["text"]
+    if t.startswith("---\n") or t.startswith("---\r\n"): return t
+    return platform_file(name, sk.get("desc"), t, sk.get("style", "folded"), sk.get("nl", "\n"))
+def disk_desc(sk):
+    """The description as the kernel reads it from the saved file (Read a description)."""
+    return front_matter_description(disk_file(sk))
 
 def body_region(text):
     nl = text.index("\n"); rest = text[nl + 1:]
@@ -111,7 +135,7 @@ class Wolf:
         self.P.fs[self.claim_key()] = {"bot": self.bot}; return "mine"   # none, mine, or take over from a bot that is gone
     def owned(self): return self.fget("owned.json") or {}
     def record_owned(self, name, back):
-        o = self.owned(); o[name] = {"sha256": sha(back), "description": self.P.library[name].get("desc")}; self.fput("owned.json", o)
+        o = self.owned(); o[name] = {"sha256": sha(back), "description": norm_desc(disk_desc(self.P.library[name]))}; self.fput("owned.json", o)
     def save(self, name, text, desc=None):
         # the kernel's Write step: create when the id isn't in the library, update when it is
         (self.P.update_skill if name in self.P.library else self.P.create_skill)(self.bot, name, text, desc=desc)
@@ -132,9 +156,9 @@ class Wolf:
         if cur is None: return "new"
         t = cur["text"]
         if t.startswith("<!-- wolf-core") or t.startswith("<!-- wolf-addon"): return "stamp"
-        if name in self.addon_ids.values() and t.startswith("---") and "description: Wolf only:" in t[:300]: return "legacy"
+        if name in self.addon_ids.values() and t.startswith("---") and norm_desc(front_matter_description(t)).startswith("Wolf only:"): return "legacy"
         rec = self.owned().get(name)
-        if rec and self.claim_peek() == "mine" and cur.get("desc") == rec["description"]: return "edited"   # his own copy, edited, stamp lost
+        if rec and self.claim_peek() == "mine" and same_desc(disk_desc(cur), rec["description"]): return "edited"   # his own copy, edited, stamp lost
         return False
     def preflight(self, ids):
         allowed = set(self.LIVE.values()) | set(self.addon_ids.values())
@@ -489,7 +513,7 @@ def main():
     check("S12 kernel", "minKernel 2 needs fresh install", w.apply(dict(ptr(N2), minKernel=2), ptr(N2)["sha256"]) == "needs fresh install")
 
     # S10 prefix isolation: a live Wolf and a test Wolf on one account, one shared library
-    LEG = "---\nname: wolf-link\ndescription: Wolf only: older add-on copy\n---\nold body"
+    LEG = "---\nname: wolf-link\ndescription: >-\n  Wolf only: older add-on copy\n---\nold body"
     P4 = Platform(remote); P4.library["wolf-link"] = {"scope": "library", "readonly": False, "text": LEG, "by": "old"}
     a = fresh(P4, "bot-live"); b = fresh(P4, "bot-test", T35)
     a.wake_check(); snapA = {k: v["text"] for k, v in P4.library.items()}
@@ -594,6 +618,57 @@ def main():
     w15.fdel_prefix("owned.json"); n15 = P15.writes
     check("S16 edited vs foreign", "no ownership record, no restore of an unstamped copy", w15.wake_check() == "refused" and P15.writes == n15)
     check("S16 edited vs foreign", "owned.json lists only the eight ids Wolf wrote", set(w12.owned()) == set(w12.LIVE.values()))
+
+    # S17 reading a description from the saved file's YAML front matter (the library folds it: description: >-)
+    PD = [f for f in idx35["files"] if f["id"] == "wolf-persona"][0]["description"]
+    folded = platform_file("wolf-live-persona", PD, "body")
+    naive = re.search(r"^description: (.*)$", folded, re.M).group(1)
+    check("S17 description front matter", "the library writes the description folded, so the raw description: line is only >-", "\ndescription: >-\n  " in folded and naive == ">-")
+    check("S17 description front matter", "folded >- is read back as the whole description", same_desc(front_matter_description(folded), PD))
+    fm_cases = {
+        "plain": "---\nname: x\ndescription: Mine\n---\nbody",
+        "plain with trailing spaces": "---\nname: x\ndescription: Mine   \n---\nbody",
+        "single-quoted": "---\nname: x\ndescription: 'Mine'\n---\nbody",
+        "double-quoted": "---\nname: x\ndescription: \"Mine\"\n---\nbody",
+        "literal |-": "---\nname: x\ndescription: |-\n  Mine\n---\nbody",
+        "folded >": "---\nname: x\ndescription: >\n  Mine\n---\nbody",
+        "CRLF": "---\r\nname: x\r\ndescription: >-\r\n  Mine\r\n---\r\nbody",
+    }
+    check("S17 description front matter", "plain, quoted, literal, folded, CRLF and trailing spaces all read as Mine", all(same_desc(front_matter_description(t), "Mine") for t in fm_cases.values()))
+    quoted = "Wolf only: say \"help\", it's fine, a backslash \\ and more"
+    dq = "---\nname: x\ndescription: " + json.dumps(quoted) + "\n---\nbody"
+    sq = "---\nname: x\ndescription: '" + quoted.replace("'", "''") + "'\n---\nbody"
+    check("S17 description front matter", "escapes in double quotes and doubled quotes in single quotes decode", front_matter_description(dq) == quoted and front_matter_description(sq) == quoted)
+    multi_dq = "---\nname: x\ndescription: \"Wolf only: one\n  two\n  three\"\n---\nbody"
+    lit = "---\nname: x\ndescription: |\n  line one\n  line two\n---\nbody"
+    check("S17 description front matter", "a double-quoted value wrapped over lines folds to spaces; literal | keeps line breaks", front_matter_description(multi_dq) == "Wolf only: one two three" and front_matter_description(lit).rstrip("\n") == "line one\nline two")
+    import glob
+    real = sorted(glob.glob("/home/box/agent-data/workflows/wolf-test-live-*/SKILL.md"))
+    if real:
+        okr = all(norm_desc(front_matter_description(open(p).read())).startswith("Wolf only: live copy of") for p in real)
+        check("S17 description front matter", "real library files written by the platform read back their description", okr and len(real) == 8)
+
+    persona35 = [f for f in idx35["files"] if f["id"] == "wolf-persona"][0]
+    def edited_persona(style="folded", nl="\n", desc=None, recorded_nl=False):
+        P = Platform(remote); w = fresh(P, "bot-d17"); w.wake_check()
+        lid = "wolf-live-persona"; sk = P.library[lid]
+        d = sk["desc"] if desc is None else desc
+        if recorded_nl:
+            o = w.owned(); o[lid]["description"] = o[lid]["description"] + "\n"; w.fput("owned.json", o)
+        P.library[lid] = dict(sk, text="edited", desc=d, style=style, nl=nl)
+        n = P.writes; w.said.clear(); r = w.wake_check()
+        return P, w, r, P.writes - n
+    for style in ["folded", "double", "single", "literal", "plain"]:
+        P, w, r, nw = edited_persona(style)
+        check("S17 description front matter", "T9b with the description written %s: edited copy saved and restored" % style, r == "fixed" and nw == 1 and w.fget("backups/edited/1/wolf-live-persona") == "edited" and verified(P.load("bot-d17", "wolf-live-persona"), "1.0.0 (35)", persona35))
+    P, w, r, nw = edited_persona("folded", "\r\n", recorded_nl=True)
+    check("S17 description front matter", "T9b with CRLF front matter and a trailing newline in the record: restored", r == "fixed" and nw == 1)
+    P, w, r, nw = edited_persona("folded", desc="Mine")
+    check("S17 description front matter", "T10f with a folded foreign description: refused, untouched, 0 writes", r == "refused" and nw == 0 and P.library["wolf-live-persona"]["text"] == "edited")
+    P, w, r, nw = edited_persona("double", desc=PD.replace("calm", "Calm"))
+    check("S17 description front matter", "a description that differs by one letter is refused (normalizing does not loosen the match)", r == "refused" and nw == 0)
+    PL = Platform(remote); PL.library["wolf-link"] = {"scope": "library", "readonly": False, "text": "---\nname: wolf-link\ndescription: >-\n  Wolf only: older add-on copy\n---\nold body", "by": "old"}
+    check("S17 description front matter", "an older add-on copy whose description is folded is still recognized", disk_desc(PL.library["wolf-link"]) == "Wolf only: older add-on copy")
 
     # S15 generator keeps the two roots apart
     def gen_exit(root_id, base):
