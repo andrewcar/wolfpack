@@ -27,7 +27,7 @@ class Platform:
     def __init__(self, remote):
         self.pointers, self.library, self.fs, self.remote = {}, {}, {}, remote
         self.bots = set(); self.log = []; self.scopes = []; self.last_written = None
-        self.refuse = set(); self.refuse_all = False; self.corrupt_readback = set(); self.crash_after = None; self.writes = 0
+        self.refuse = set(); self.refuse_all = False; self.stale_extra = set(); self.stale_missing = set(); self.fallbacks = []; self.calls = []; self.corrupt_readback = set(); self.crash_after = None; self.writes = 0
     @property
     def skills(self): return self
     def __getitem__(self, bot):
@@ -49,8 +49,10 @@ class Platform:
         if desc is None and name in self.library: desc = disk_desc(self.library[name])   # a body-only update keeps the description
         self.library[name] = {"scope": "library", "readonly": False, "text": text, "by": bot, "desc": desc}
         self.log.append((op, bot, name)); self.last_written = name
-    def update_skill(self, bot, name, text, scope=None, desc=None): self._put("update", bot, name, text, desc, scope)
-    def create_skill(self, bot, name, text, scope=None, desc=None): self._put("create", bot, name, text, desc, scope)
+    def _call(self, op, name):
+        self.calls.append((op, name))
+    def update_skill(self, bot, name, text, scope=None, desc=None): self._call("update", name); self._put("update", bot, name, text, desc, scope)
+    def create_skill(self, bot, name, text, scope=None, desc=None): self._call("create", name); self._put("create", bot, name, text, desc, scope)
     def delete_skill(self, name): self.library.pop(name, None)
     def load(self, bot, name):
         sk = self.pointers.get(bot, {}).get(name) or self.library.get(name)
@@ -136,9 +138,38 @@ class Wolf:
     def owned(self): return self.fget("owned.json") or {}
     def record_owned(self, name, back):
         o = self.owned(); o[name] = {"sha256": sha(back), "description": norm_desc(disk_desc(self.P.library[name]))}; self.fput("owned.json", o)
+    def listed(self, name):
+        # the library folder on this computer is a hint: it can be out of date (stale_extra: shows an id the platform no longer has;
+        # stale_missing: lacks an id the platform has)
+        if name in self.P.stale_extra: return True
+        if name in self.P.stale_missing: return False
+        return name in self.P.library
+    def guard_now(self, name):
+        """Guards re-run before a fallback update, on the skill as it is now (the platform's copy)."""
+        if name not in set(self.LIVE.values()) | set(self.addon_ids.values()): raise GuardError("id off the allow-list: " + name)
+        if self.claim_peek() != "mine": raise GuardError("claim")
+        cur = self.P.library.get(name)
+        if cur is None: return
+        t = cur["text"]
+        if t.startswith("<!-- wolf-core") or t.startswith("<!-- wolf-addon"): return
+        if name in self.addon_ids.values() and t.startswith("---") and norm_desc(front_matter_description(t)).startswith("Wolf only:"): return
+        rec = self.owned().get(name)
+        if rec and same_desc(disk_desc(cur), rec["description"]): return
+        self.said.append("A skill with that name already exists and isn't Wolf's, so I changed nothing."); raise GuardError("not wolf's: " + name)
     def save(self, name, text, desc=None):
-        # the kernel's Write step: create when the id isn't in the library, update when it is
-        (self.P.update_skill if name in self.P.library else self.P.create_skill)(self.bot, name, text, desc=desc)
+        # the kernel's Write step: update when the folder shows the id, create when it doesn't; the folder is only a hint
+        if self.listed(name):
+            try: self.P.update_skill(self.bot, name, text, desc=desc); return
+            except WriteRefused as e:
+                if "no skill with id" not in str(e): raise
+                self.P.fallbacks.append((name, "update->create"))
+                self.P.create_skill(self.bot, name, text, desc=desc); return   # once; a failure here is a failed write
+        try: self.P.create_skill(self.bot, name, text, desc=desc); return
+        except WriteRefused as e:
+            if "already exists" not in str(e): raise
+            self.guard_now(name)
+            self.P.fallbacks.append((name, "create->update"))
+            self.P.update_skill(self.bot, name, text, desc=desc)
     def known_good(self, text):
         if text.startswith("<!-- wolf-addon"): return True
         for k, v in self.mem.items():
@@ -152,7 +183,8 @@ class Wolf:
         n = len({k.split("/")[2] for k in self.P.fs if k.startswith(self.state + "backups/edited/")}) + 1
         self.fput("backups/edited/%d/%s" % (n, name), cur["text"]); self.edited_saved.append((name, "backups/edited/%d/" % n))
     def may_overwrite(self, name):
-        cur = self.P.library.get(name)
+        cur = self.P.library.get(name) if self.listed(name) else None
+        if cur is None and self.listed(name): return "stamp"   # folder shows an id the platform lost: nothing there to protect; the write falls back to create
         if cur is None: return "new"
         t = cur["text"]
         if t.startswith("<!-- wolf-core") or t.startswith("<!-- wolf-addon"): return "stamp"
@@ -379,14 +411,17 @@ def fresh(P, bot="bot-test", root=ROOT):
     w.mem["Watching: Wolf core"] = open(os.path.join(root, "template/memory.txt")).read().strip()[len("Watching: Wolf core"):]
     return w
 
+BASE_N = int(re.search(r"\((\d+)\)", json.load(open(os.path.join(ROOT, "core/meta.json")))["version"]).group(1))
+def V(k=0): return "1.0.0 (%d)" % (BASE_N + k)
+def D(k=0): return "1.0.0-%d" % (BASE_N + k)
 RESULTS = []
 def check(suite, name, cond):
     RESULTS.append((suite, name, bool(cond)))
 
 def main():
-    N1 = build_next(ROOT, "1.0.0 (36)", "Test marker: N+1 release.")
-    N2 = build_next(N1, "1.0.0 (37)", "Test marker: N+2 release.")
-    T35 = build_variant(ROOT, "wolf-test-", TEST_BASE); T36 = build_next(T35, "1.0.0 (36)", "Test marker: test N+1.")
+    N1 = build_next(ROOT, V(1), "Test marker: N+1 release.")
+    N2 = build_next(N1, V(2), "Test marker: N+2 release.")
+    T35 = build_variant(ROOT, "wolf-test-", TEST_BASE); T36 = build_next(T35, V(1), "Test marker: test N+1.")
     PB = base_of(ROOT)
     remote = remote_of(ROOT, N1, N2, T35, T36)
     ptr = lambda root: json.loads(remote["wolf-core-release.json@" + root])
@@ -396,14 +431,14 @@ def main():
     check("S1 first wake", "router pointer is read-only template", P.skills[w.bot]["wolf-router"]["readonly"])
     r = w.wake_check()
     check("S1 first wake", "materialized", r == "materialized")
-    idx35, _ = w.mem["index:1.0.0 (35)"]
-    check("S1 first wake", "8 live copies verified at 35", all(verified(P.load(w.bot, f["live"]), "1.0.0 (35)", f) for f in idx35["files"]))
+    idx35, _ = w.mem["index:" + V(0) + ""]
+    check("S1 first wake", "8 live copies verified at 35", all(verified(P.load(w.bot, f["live"]), V(0), f) for f in idx35["files"]))
     check("S1 first wake", "all written to the shared library, bot scope never requested", all(P.skills[w.bot][LIVE[c]]["scope"] == "library" for c in CORE) and set(P.scopes) == {None})
     check("S1 first wake", "every live description starts with Wolf only:", all(f["description"].startswith("Wolf only:") for f in idx35["files"]))
     check("S1 first wake", "claim file names this bot", P.fs["/workspace/wolf-core/wolf-claim.json"] == {"bot": w.bot})
     check("S1 first wake", "router written last", [x[2] for x in P.log][-1] == "wolf-live-router")
     check("S1 first wake", "silent: no card, no line", not w.cards and not w.said)
-    check("S1 first wake", "memory live core 35 prev none", w.mem["live core"].startswith("1.0.0 (35) | index sha") and "prev none" in w.mem["live core"])
+    check("S1 first wake", "memory live core 35 prev none", w.mem["live core"].startswith("" + V(0) + " | index sha") and "prev none" in w.mem["live core"])
     check("S1 first wake", "journal cleared, state idle", w.fget("journal.json") is None and w.mem["update state"] == "idle")
     check("S1 first wake", "pointers untouched", all(P.skills[w.bot][c]["scope"] == "template" for c in CORE))
     check("S1 first wake", "second wake is a no-op", w.wake_check() == "ok" and not w.said)
@@ -416,30 +451,30 @@ def main():
 
     # S5 help routing (on the live copy)
     kind, text = w.use("wolf-router")
-    check("S5 help", "router pointer resolves to live copy", kind == "live" and text.startswith("<!-- wolf-core 1.0.0 (35) | wolf-live-router"))
+    check("S5 help", "router pointer resolves to live copy", kind == "live" and text.startswith("<!-- wolf-core " + V(0) + " | wolf-live-router"))
     check("S5 help", "live router has the Help section; pointer keeps the help trigger", "## Help" in text and '\\"help\\"' in open(os.path.join(ROOT, "template/skills/wolf-router/SKILL.md")).read())
     check("S5 help", "help card's four options present", all(o in text for o in ["Put out a fire", "Sort out bots stepping on each other", "Install an add-on", "See how things are going"]))
 
     # S6 version answer
     va = w.version_answer()
-    check("S6 version", "two lines: version + new", va[0] == "Wolf core 1.0.0 (35)." and va[1].startswith("New: Wolf now updates himself in place"))
+    check("S6 version", "two lines: version + new", va[0] == "Wolf core " + V(0) + "." and va[1] == "New: " + json.load(open(os.path.join(ROOT, "core/meta.json")))["changelog"])
 
     # S2 update N -> N+1, with an owner's overlay note kept
     t = P.load(w.bot, "wolf-live-roster"); P.skills[w.bot]["wolf-live-roster"]["text"] = t + "\n## Pack overlay\nOwner note: keep the twins together.\n"
     p36 = ptr(N1); before = dict(P.skills[w.bot])
     check("S2 update", "card would show index sha (12 hex)", len(p36["sha256"][:12]) == 12)
     r = w.apply(p36, p36["sha256"])
-    idx36, _ = w.mem["index:1.0.0 (36)"]
-    check("S2 update", "applied", r == "applied" and w.said[-1] == "Applied Wolf core 1.0.0 (36).")
-    check("S2 update", "8 live verified at 36", all(verified(P.load(w.bot, f["live"]), "1.0.0 (36)", f) for f in idx36["files"]))
+    idx36, _ = w.mem["index:" + V(1) + ""]
+    check("S2 update", "applied", r == "applied" and w.said[-1] == "Applied Wolf core " + V(1) + ".")
+    check("S2 update", "8 live verified at 36", all(verified(P.load(w.bot, f["live"]), V(1), f) for f in idx36["files"]))
     check("S2 update", "overlay note kept byte for byte", P.load(w.bot, "wolf-live-roster").endswith("## Pack overlay\nOwner note: keep the twins together.\n"))
     check("S2 update", "new marker live in persona", "Test marker: N+1 release." in P.load(w.bot, "wolf-live-persona"))
-    check("S2 update", "backup of 35 with sums", w.fget("backups/1.0.0 (35)/sums.txt") is not None)
-    check("S2 update", "Watching installed 36 skipped none", "installed 1.0.0 (36) | skipped none" in w.mem["Watching: Wolf core"])
-    check("S2 update", "prev 35", "prev 1.0.0 (35)" in w.mem["live core"])
+    check("S2 update", "backup of 35 with sums", w.fget("backups/" + V(0) + "/sums.txt") is not None)
+    check("S2 update", "Watching installed 36 skipped none", "installed " + V(1) + " | skipped none" in w.mem["Watching: Wolf core"])
+    check("S2 update", "prev 35", "prev " + V(0) + "" in w.mem["live core"])
     check("S2 update", "pointers and bootstrap untouched", all(P.skills[w.bot][c] is before[c] for c in CORE + ["wolf-bootstrap"]))
     check("S2 update", "help still routes", w.use("wolf-router")[0] == "live" and "Put out a fire" in P.load(w.bot, "wolf-live-router"))
-    check("S2 update", "version answer shows 36 + new", w.version_answer() == ["Wolf core 1.0.0 (36).", "New: Test release: calmer one-line status replies."])
+    check("S2 update", "version answer shows 36 + new", w.version_answer() == ["Wolf core " + V(1) + ".", "New: Test release: calmer one-line status replies."])
     check("S2 update", "card sha changed after showing: refused", w.apply(ptr(N2), "f" * 64) == "changed")
 
     # S3 failed write mid-update (6th write refused) -> auto rollback to 36
@@ -447,9 +482,9 @@ def main():
     P.refuse = {"wolf-live-wake"}; r = w.apply(ptr(N2), ptr(N2)["sha256"]); P.refuse = set()
     check("S3 mid-update failure", "rolled back", r == "rolled back")
     check("S3 mid-update failure", "every live skill back to 36 byte for byte", all(P.load(w.bot, LIVE[c]) == snap[c] for c in CORE))
-    check("S3 mid-update failure", "one Try again card, recommended", w.cards[-1][0].startswith("The update didn't finish, so I put 1.0.0 (36) back") and w.cards[-1][1][0].endswith("(recommended)"))
-    check("S3 mid-update failure", "failed recorded, journal gone, idle", w.mem["failed"].startswith("1.0.0 (37)") and w.fget("journal.json") is None and w.mem["update state"] == "idle")
-    check("S3 mid-update failure", "memory still says 36", w.live_version() == "1.0.0 (36)")
+    check("S3 mid-update failure", "one Try again card, recommended", w.cards[-1][0].startswith("The update didn't finish, so I put " + V(1) + " back") and w.cards[-1][1][0].endswith("(recommended)"))
+    check("S3 mid-update failure", "failed recorded, journal gone, idle", w.mem["failed"].startswith(V(2)) and w.fget("journal.json") is None and w.mem["update state"] == "idle")
+    check("S3 mid-update failure", "memory still says 36", w.live_version() == V(1))
     # read-back corruption
     P.corrupt_readback = {"wolf-live-intake"}; r = w.apply(ptr(N2), ptr(N2)["sha256"]); P.corrupt_readback = set()
     check("S3 mid-update failure", "bad read-back also rolls back", r == "rolled back" and all(P.load(w.bot, LIVE[c]) == snap[c] for c in CORE))
@@ -471,15 +506,15 @@ def main():
     r = w.apply(ptr(N2), ptr(N2)["sha256"])
     check("S8 rollback", "37 applied after failures", r == "applied")
     bvers = sorted(w.backup_versions())
-    check("S13 retention", "only two newest backups kept", bvers == ["1.0.0 (35)", "1.0.0 (36)"])
+    check("S13 retention", "only two newest backups kept", bvers == [V(0), V(1)])
     msg = w.rollback_request()
-    check("S8 rollback", "back on 36", msg == "Back on Wolf core 1.0.0 (36)." and all(P.load(w.bot, LIVE[c]) == snap[c] for c in CORE))
-    check("S8 rollback", "skipped 37", "installed 1.0.0 (36) | skipped 1.0.0 (37)" in w.mem["Watching: Wolf core"])
+    check("S8 rollback", "back on 36", msg == "Back on Wolf core " + V(1) + "." and all(P.load(w.bot, LIVE[c]) == snap[c] for c in CORE))
+    check("S8 rollback", "skipped 37", "installed " + V(1) + " | skipped " + V(2) + "" in w.mem["Watching: Wolf core"])
     check("S8 rollback", "help still routes", w.use("wolf-router")[0] == "live")
 
     # S4 broken live copy -> safe mode -> repair
     P.skills[w.bot]["wolf-live-router"]["text"] = "garbled"
-    for k in [k for k in P.fs if k.startswith(w.state + "backups/1.0.0 (36)/wolf-live-router")]: del P.fs[k]
+    for k in [k for k in P.fs if k.startswith(w.state + "backups/" + V(1) + "/wolf-live-router")]: del P.fs[k]
     P.remote = {}
     kind, _ = w.use("wolf-router")
     check("S4 broken live copy", "repair can't run offline -> safe mode", kind == "safe")
@@ -487,8 +522,8 @@ def main():
     w.use("wolf-router")
     check("S4 broken live copy", "card not re-sent", len([c for c in w.cards if c[0].startswith("My Wolf skills")]) == 1)
     P.remote = remote
-    check("S4 broken live copy", "Repair now restores from the release folder", w.repair() == "fixed" and verified(P.load(w.bot, "wolf-live-router"), "1.0.0 (36)", [f for f in idx36["files"] if f["id"] == "wolf-router"][0]))
-    P.skills[w.bot]["wolf-live-council"]["text"] = "<!-- wolf-core 1.0.0 (36) | wolf-live-council | sha256 x -->\nedited"
+    check("S4 broken live copy", "Repair now restores from the release folder", w.repair() == "fixed" and verified(P.load(w.bot, "wolf-live-router"), V(1), [f for f in idx36["files"] if f["id"] == "wolf-router"][0]))
+    P.skills[w.bot]["wolf-live-council"]["text"] = "<!-- wolf-core " + V(1) + " | wolf-live-council | sha256 x -->\nedited"
     check("S4 broken live copy", "hand-edited copy (stamp kept) repaired, edited text saved first, one line", w.repair() == "fixed" and w.said[-1].startswith("I restored wolf-live-council. Your edited copy is saved in backups/edited/"))
 
     # S7 add-on through the same writer
@@ -520,7 +555,7 @@ def main():
     check("S10 prefix isolation", "live Wolf has 8 wolf-live-* copies", len([k for k in P4.library if k.startswith("wolf-live-")]) == 8)
     b.wake_check()
     test_ids = {k for k in P4.library if k.startswith("wolf-test-live-")}
-    check("S10 prefix isolation", "test Wolf wrote 8 wolf-test-live-* copies", len(test_ids) == 8 and b.mem["live core"].startswith("1.0.0 (35)"))
+    check("S10 prefix isolation", "test Wolf wrote 8 wolf-test-live-* copies", len(test_ids) == 8 and b.mem["live core"].startswith(V(0)))
     check("S10 prefix isolation", "live copies unchanged byte for byte after the test Wolf's first wake", all(P4.library[k]["text"] == v for k, v in snapA.items()))
     tp = P4.pointers["bot-test"]; lp = P4.pointers["bot-live"]
     check("S10 prefix isolation", "test pointers forward only to wolf-test-live-*", all("`wolf-test-live-" in tp[c]["text"] and "`wolf-live-" not in tp[c]["text"] for c in CORE))
@@ -534,8 +569,8 @@ def main():
     check("S10 prefix isolation", "prefix and base link live in one config block in the kernel", cfg_t == {"root": "wolf-test-", "base": TEST_BASE} and "wolf-test-" not in kt.split("## What it manages")[1])
     pt36 = json.loads(remote["wolf-core-release.json@" + T36])
     check("S10 prefix isolation", "test Wolf updates in place under its prefix", b.apply(pt36, pt36["sha256"]) == "applied" and "Test marker: test N+1." in P4.load("bot-test", "wolf-test-live-persona"))
-    check("S10 prefix isolation", "test Wolf rolls back under its prefix", b.rollback_request() == "Back on Wolf core 1.0.0 (35).")
-    P4.library["wolf-test-live-council"]["text"] = "<!-- wolf-core 1.0.0 (35) | wolf-test-live-council | sha256 x -->\nedited"
+    check("S10 prefix isolation", "test Wolf rolls back under its prefix", b.rollback_request() == "Back on Wolf core " + V(0) + ".")
+    P4.library["wolf-test-live-council"]["text"] = "<!-- wolf-core " + V(0) + " | wolf-test-live-council | sha256 x -->\nedited"
     check("S10 prefix isolation", "test Wolf repairs under its prefix", b.repair() == "fixed")
     man = json.load(open(os.path.join(ROOT, "addons/link/wolf-addon-link-manifest.json")))
     check("S10 prefix isolation", "test add-on write lands at wolf-test-link", b.addon_write(man) == "installed" and "wolf-test-link" in P4.library)
@@ -545,18 +580,18 @@ def main():
     check("S10 prefix isolation", "live Wolf's next wake finds everything verified", a.wake_check() == "ok")
 
     # S14 collision guards
-    P5 = Platform({**{k: v for k, v in remote.items() if k.startswith(PB) and "1.0.0-35" in k}, **{PB + k[len(TEST_BASE):]: v for k, v in remote.items() if k.startswith(TEST_BASE) and "1.0.0-36" in k}})
+    P5 = Platform({**{k: v for k, v in remote.items() if k.startswith(PB) and "" + D(0) + "" in k}, **{PB + k[len(TEST_BASE):]: v for k, v in remote.items() if k.startswith(TEST_BASE) and "" + D(1) + "" in k}})
     live5 = fresh(P5, "bot-live5"); live5.wake_check(); w5 = P5.writes
     check("S14 collision guards", "live Wolf refuses a test-root release served from its own link", live5.apply(pt36, pt36["sha256"]) == "not for this install" and P5.writes == w5 and live5.said[-1].startswith("This release isn't for this install"))
-    P6 = Platform({TEST_BASE + k[len(PB):]: v for k, v in remote.items() if k.startswith(PB) and "1.0.0-36" in k})
+    P6 = Platform({TEST_BASE + k[len(PB):]: v for k, v in remote.items() if k.startswith(PB) and "" + D(1) + "" in k})
     for k2, v2 in remote.items():
-        if k2.startswith(TEST_BASE) and "1.0.0-35" in k2: P6.remote[k2] = v2
+        if k2.startswith(TEST_BASE) and "" + D(0) + "" in k2: P6.remote[k2] = v2
     test6 = fresh(P6, "bot-test6", T35); test6.wake_check(); w6 = P6.writes
     check("S14 collision guards", "test Wolf refuses a production release served from its link", test6.apply(ptr(N1), ptr(N1)["sha256"]) == "not for this install" and P6.writes == w6)
     def tampered(mut):
-        idx = json.loads(remote[PB + "core/releases/1.0.0-36/release.json"]); mut(idx)
+        idx = json.loads(remote[PB + "core/releases/" + D(1) + "/release.json"]); mut(idx)
         b2 = (json.dumps(idx, indent=2) + "\n").encode()
-        rem = {k: v for k, v in remote.items() if k.startswith(PB)}; rem[PB + "core/releases/1.0.0-36/release.json"] = b2
+        rem = {k: v for k, v in remote.items() if k.startswith(PB)}; rem[PB + "core/releases/" + D(1) + "/release.json"] = b2
         return rem, dict(ptr(N1), bytes=len(b2), sha256=sha(b2))
     for label, mut in [("an add-on id", lambda i: i["files"][0].__setitem__("live", "wolf-move")),
                        ("a pointer id", lambda i: i["files"][0].__setitem__("live", "wolf-router")),
@@ -596,8 +631,8 @@ def main():
     except WriteRefused as e: platform_refuses = str(e).startswith('Not saved: no skill with id "wolf-live-extra" exists')
     check("S16 edited vs foreign", "model: update on a missing id is refused with the T9 error text", platform_refuses)
     P12.library["wolf-live-persona"]["text"] = "edited"   # the owner's edit: stamp lost, description kept
-    w12.said.clear(); r12 = w12.wake_check(); idx12, _ = w12.mem["index:1.0.0 (35)"]
-    check("S16 edited vs foreign", "T9b: an edited copy of his own (no stamp, same description) is restored", r12 == "fixed" and verified(P12.load("bot-w12", "wolf-live-persona"), "1.0.0 (35)", [f for f in idx12["files"] if f["id"] == "wolf-persona"][0]))
+    w12.said.clear(); r12 = w12.wake_check(); idx12, _ = w12.mem["index:" + V(0) + ""]
+    check("S16 edited vs foreign", "T9b: an edited copy of his own (no stamp, same description) is restored", r12 == "fixed" and verified(P12.load("bot-w12", "wolf-live-persona"), V(0), [f for f in idx12["files"] if f["id"] == "wolf-persona"][0]))
     check("S16 edited vs foreign", "T9b: the owner's edit is saved before it is replaced, and told in one line", w12.fget("backups/edited/1/wolf-live-persona") == "edited" and w12.said[-1].startswith("I restored wolf-live-persona. Your edited copy is saved in backups/edited/1/"))
     P12.delete_skill("wolf-live-council"); P12.create_skill("bot-other", "wolf-live-council", "not wolf's", desc="Mine"); n12 = P12.writes
     r12 = w12.wake_check()
@@ -660,7 +695,7 @@ def main():
         return P, w, r, P.writes - n
     for style in ["folded", "double", "single", "literal", "plain"]:
         P, w, r, nw = edited_persona(style)
-        check("S17 description front matter", "T9b with the description written %s: edited copy saved and restored" % style, r == "fixed" and nw == 1 and w.fget("backups/edited/1/wolf-live-persona") == "edited" and verified(P.load("bot-d17", "wolf-live-persona"), "1.0.0 (35)", persona35))
+        check("S17 description front matter", "T9b with the description written %s: edited copy saved and restored" % style, r == "fixed" and nw == 1 and w.fget("backups/edited/1/wolf-live-persona") == "edited" and verified(P.load("bot-d17", "wolf-live-persona"), V(0), persona35))
     P, w, r, nw = edited_persona("folded", "\r\n", recorded_nl=True)
     check("S17 description front matter", "T9b with CRLF front matter and a trailing newline in the record: restored", r == "fixed" and nw == 1)
     P, w, r, nw = edited_persona("folded", desc="Mine")
@@ -669,6 +704,79 @@ def main():
     check("S17 description front matter", "a description that differs by one letter is refused (normalizing does not loosen the match)", r == "refused" and nw == 0)
     PL = Platform(remote); PL.library["wolf-link"] = {"scope": "library", "readonly": False, "text": "---\nname: wolf-link\ndescription: >-\n  Wolf only: older add-on copy\n---\nold body", "by": "old"}
     check("S17 description front matter", "an older add-on copy whose description is folded is still recognized", disk_desc(PL.library["wolf-link"]) == "Wolf only: older add-on copy")
+
+    # S18 stale library folder: the folder is a hint; the platform's answer decides create vs update
+    def fresh_installed():
+        P = Platform(remote); w = fresh(P, "bot-s18"); w.wake_check(); return P, w
+    persona0 = [f for f in idx35["files"] if f["id"] == "wolf-persona"][0]
+
+    # folder still shows a skill the platform no longer has: update refused -> create
+    P, w = fresh_installed()
+    P.delete_skill("wolf-live-council"); P.stale_extra.add("wolf-live-council")
+    P.calls.clear(); r = w.wake_check()
+    check("S18 stale folder", "folder shows a deleted id: update is refused, retried once as create, restored", r == "fixed" and P.calls == [("update", "wolf-live-council"), ("create", "wolf-live-council")] and verified(P.load("bot-s18", "wolf-live-council"), V(0), [f for f in idx35["files"] if f["id"] == "wolf-council"][0]))
+    check("S18 stale folder", "after the fallback the id is recorded in owned.json", "wolf-live-council" in w.owned())
+
+    # folder lacks a skill the platform has (Wolf's own, stamped): create refused -> guards -> update
+    P, w = fresh_installed()
+    P.library["wolf-live-council"]["text"] = "<!-- wolf-core " + V(0) + " | wolf-live-council | sha256 x -->\nedited"
+    P.stale_missing.add("wolf-live-council")
+    P.calls.clear(); r = w.repair()
+    check("S18 stale folder", "folder lacks an existing Wolf copy: create is refused, guards pass, retried once as update", r == "fixed" and P.calls == [("create", "wolf-live-council"), ("update", "wolf-live-council")] and verified(P.load("bot-s18", "wolf-live-council"), V(0), [f for f in idx35["files"] if f["id"] == "wolf-council"][0]))
+
+    # folder lacks an id the platform has, held by someone else's skill: fallback update refused by the guards
+    P, w = fresh_installed()
+    P.delete_skill("wolf-live-council"); P.create_skill("bot-other", "wolf-live-council", "not wolf's", desc="Mine")
+    P.stale_missing.add("wolf-live-council")
+    P.calls.clear(); n = P.writes; w.said.clear(); r = w.wake_check()
+    check("S18 stale folder", "folder lacks an id held by a non-Wolf skill: create refused, guards refuse the update, nothing written", r == "refused" and P.writes == n and P.library["wolf-live-council"]["text"] == "not wolf's" and ("update", "wolf-live-council") not in P.calls and w.said[-1].startswith("A skill with that name already exists"))
+
+    # an edited copy of Wolf's own (stamp lost, same description) hidden from the folder: fallback update allowed by the record
+    P, w = fresh_installed()
+    P.library["wolf-live-persona"]["text"] = "edited"
+    P.stale_missing.add("wolf-live-persona")
+    P.calls.clear(); r = w.wake_check()
+    check("S18 stale folder", "folder lacks Wolf's own edited copy: fallback update passes on owned.json and the description, edit saved", r == "fixed" and P.calls == [("create", "wolf-live-persona"), ("update", "wolf-live-persona")] and w.fget("backups/edited/1/wolf-live-persona") == "edited" and verified(P.load("bot-s18", "wolf-live-persona"), V(0), persona0))
+
+    # same, but the description differs: refused
+    P, w = fresh_installed()
+    P.library["wolf-live-persona"]["text"] = "edited"; P.library["wolf-live-persona"]["desc"] = "Mine"
+    P.stale_missing.add("wolf-live-persona")
+    n = P.writes; r = w.wake_check()
+    check("S18 stale folder", "folder lacks an unstamped copy with another description: fallback update refused, untouched", r == "refused" and P.writes == n and P.library["wolf-live-persona"]["text"] == "edited")
+
+    # fallback while another Wolf holds the claim
+    P, w = fresh_installed()
+    P.library["wolf-live-council"]["text"] = "<!-- wolf-core " + V(0) + " | wolf-live-council | sha256 x -->\nedited"
+    P.stale_missing.add("wolf-live-council")
+    P.fs["/workspace/wolf-core/wolf-claim.json"] = {"bot": "bot-s18"}
+    orig_guard = w.guard_now
+    def claim_lost(name, w=w, P=P):
+        P.fs["/workspace/wolf-core/wolf-claim.json"] = {"bot": "bot-other18"}; P.bots.add("bot-other18"); return orig_guard(name)
+    w.guard_now = claim_lost
+    P.calls.clear(); n = P.writes
+    try: w.repair(); res = "done"
+    except GuardError: res = "refused"
+    check("S18 stale folder", "claim taken by another Wolf before the fallback update: no update", ("update", "wolf-live-council") not in P.calls and P.writes == n)
+
+    # no fallback on other errors
+    P, w = fresh_installed()
+    P.library["wolf-live-council"]["text"] = "garbled"; P.refuse = {"wolf-live-council"}
+    P.calls.clear()
+    try: w.repair()
+    except WriteRefused: pass
+    P.refuse = set()
+    check("S18 stale folder", "a refusal that is not 'no skill with id' or 'already exists' is not retried the other way", P.calls.count(("update", "wolf-live-council")) >= 1 and ("create", "wolf-live-council") not in P.calls)
+
+    # apply and rollback go through the same write step
+    P, w = fresh_installed()
+    P.stale_missing |= set(w.LIVE.values())
+    r = w.apply(ptr(N1), ptr(N1)["sha256"])
+    check("S18 stale folder", "apply with every id missing from the folder still lands, each by fallback update", r == "applied" and len([f for f in P.fallbacks if f[1] == "create->update"]) == 8 and all(verified(P.load("bot-s18", f["live"]), V(1), f) for f in json.loads(open(os.path.join(N1, "core/releases", D(1), "release.json")).read())["files"]))
+    P.stale_missing.clear(); P.stale_extra |= set(w.LIVE.values())
+    for lid in list(w.LIVE.values()): P.delete_skill(lid)
+    msg = w.rollback_request()
+    check("S18 stale folder", "rollback with the folder still showing deleted ids restores all eight by fallback create", msg == "Back on Wolf core " + V(0) + "." and all(verified(P.load("bot-s18", f["live"]), V(0), f) for f in idx35["files"]))
 
     # S15 generator keeps the two roots apart
     def gen_exit(root_id, base):

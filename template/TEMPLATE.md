@@ -1,4 +1,4 @@
-# What goes into the next published template (core 1.0.0 (35))
+# What goes into the next published template (core 1.0.0 (36))
 
 Generated skills (copy exactly; do not hand-edit, run `python3 tools/build_release.py`):
 

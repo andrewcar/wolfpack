@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0 (35)",
-  "changelog": "Wolf now updates himself in place: one card, a checked download, a backup, and an automatic undo if anything fails. No more reinstalls.",
+  "version": "1.0.0 (36)",
+  "changelog": "Wolf now retries a skill write the other way when the library listing on this computer is out of date.",
   "descriptions": {
     "wolf-router": "Wolf only: load this first whenever anyone says \"help\", \"help me\", \"what can you do\", or a lone \"?\" (it shows the help cards), and before any other Wolf job: picks the right Wolf skill, sends each job to the bot that owns it, and holds the house rules (cards, crises, secrets).",
     "wolf-updates": "Wolf only: checks this Wolf and any other bot with a published template for a newer version, shows what would change and any risks, applies to himself only after you approve, and gives you a ready-to-apply list for any other bot.",
