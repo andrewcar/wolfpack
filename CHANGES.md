@@ -1,6 +1,6 @@
-# CHANGES: Wolf core 1.0.0 (35), in-place updates (local build, not pushed)
+# CHANGES: Wolf core 1.0.0 (35), in-place updates (draft pull request)
 
-Base: main at 0c99dab (core 1.0.0 (34)). Local branch `inplace-update-1.0.0-35`. Nothing is pushed, staged, or published.
+Base: main at 0c99dab (core 1.0.0 (34)). Branch `inplace-update-1.0.0-35`, opened as a draft pull request to main. Nothing is merged, staged, or published.
 
 ## What changed
 - **New kernel `wolf-bootstrap`** (`core/kernel/wolf-bootstrap.md`, kernel 1). This is the only writer of Wolf's skills. It handles Materialize (first wake), Apply (a core update after the owner's tap), Add-on write, Rollback (automatic or on request), Repair, the smoke test and the wake check. It writes only to the owner's shared skill library (default scope) and uses a per-bot state folder. It downloads everything, checks every file before writing anything, snapshots the current copies, keeps a journal that tracks the skill being written, reads each write back, runs a smoke test, and rolls back automatically, never forward. It keeps the two newest backups.
@@ -66,15 +66,22 @@ old-word baseline carried over unchanged: census x1, fleet x1
 ```
 
 ## Left before staging
-1. Confirm on the platform that the shared-library write path works: a `wolf-live-*` style skill can be written with default scope and read back exactly, and a retired test bot's skills stay or vanish as expected (T0 P3). The model assumes writes land in the library and read back byte for byte.
-2. Owner's go: push this branch and merge to main, so `core/releases/1.0.0-35/` and `wolf-core-release.json` are live before any install (a fresh install downloads them on its first wake). Then confirm the pin with `build_release.py --check` against main.
-3. Set up the separate throwaway test repo for the N+1 test release (D7). In that repo, set `idRoot` (for example `wolf-test-`) and `baseLink` in `core/meta.json` and run the generator; the test template then writes only `wolf-test-*` ids. Never publish a test build.
-4. On-platform test plan T1–T12 with a same-account "Wolf Test" copy.
+1. Done: the platform writes to the shared library with default scope and reads back byte for byte, with YAML front matter (T0 and PA).
+2. Merge this draft pull request to main, so `core/releases/1.0.0-35/` and `wolf-core-release.json` are live before any install (a fresh install downloads them on its first wake). Then confirm the pin with `build_release.py --check` against main.
+3. Done: a separate throwaway test repo held a test build with another id root, and the on-platform tests ran on a test copy.
+4. Done: on-platform tests T1 to T12 on the test copy (see below).
 5. Stage the 9 template skills plus the memory line from `template/` only when the owner says so in Wolf's own chat. The owner publishes from View details.
-6. Not in this build: the separate "router line off the front card" change.
+6. Still untested: pointer forwarding ("help" going from a template pointer to its live copy). It needs a fresh install of the template.
+7. Not in this build: the separate "router line off the front card" change.
 
 ## Dec 13 fix after the first on-platform run (T9)
 - Kernel: a deleted id is created, an existing id is updated (never update a missing id).
 - Kernel: an unstamped copy is replaced only if it is provably Wolf's: stamp, or his own owned.json record + this bot holds the claim + the description is the recorded one. The owner's text is saved to backups/edited/<n>/ first and named in one line. Anything else is refused as before.
 - Kernel: exact backup file names (backups/<version>/<live id>.md, sums.txt in sha256sum format) and owned.json.
 - Tests: sim 108/108 (new S16, T9 and T10e side by side, strict create/update platform model), desk checks 80/80.
+
+## Dec 13 on-platform results and later fixes
+- First on-platform run on the test copy: 23/24 passed. T9 failed: a deleted id was restored with update instead of create, an edited copy of Wolf's own skill was refused, and two backup file names were undefined. Fixed as listed above.
+- Kernel: a description is read from the saved skill's YAML front matter, whatever form the platform wrote (usually folded, `description: >-`), and compared after trimming. Before this, the folded form made an edited copy of Wolf's own skill look foreign. Tests: sim 123/123 (new S17, front matter forms), desk checks 84/84.
+- T9 retest on the shipped kernel: 11/11 passed (P0, reset, T1, T5, T6, T9a, T9b, T9c, T10e, T10f, E).
+- After a test bot was retired, its shared-library skills stayed in place. The test skills were cleaned up afterwards.
