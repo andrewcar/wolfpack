@@ -1,10 +1,10 @@
 {
   "template": "Wolf core",
-  "version": "1.0.0 (36)",
-  "changelog": "Wolf now retries a skill write the other way when the library listing on this computer is out of date.",
+  "version": "1.0.0 (37)",
+  "changelog": "No saying a skill is being opened; call voice Cosmo 1.2x offered once on a card; updated description offered once to existing installs.",
   "kernel": 1,
   "minKernel": 1,
-  "release": "core/releases/1.0.0-36/release.json",
-  "bytes": 4730,
-  "sha256": "f01bc01558caa1e1ce3b28dc5022dba89f29320ba1db532ba8df5541f49a398b"
+  "release": "core/releases/1.0.0-37/release.json",
+  "bytes": 4763,
+  "sha256": "b655ee81ba950bbe9f84c5f52987f9b87ea11582f8cd1f0d19ad1ed76a3d597a"
 }
