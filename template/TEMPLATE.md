@@ -1,4 +1,4 @@
-# What goes into the next published template (core 1.0.0 (36))
+# What goes into the next published template (core 1.0.0 (37))
 
 Set the template's getting-started skill to **wolf-first-run**, not wolf-getting-started. The platform only accepts a getting-started skill that is one of the staging bot's own, and the staging Wolf's wolf-getting-started is a locked template copy. So the staging Wolf first saves wolf-first-run as a new skill of his own (UpdateSkill, text from `template/skills/wolf-first-run/SKILL.md`), then calls CreateBotShareJson with all ten skills and `gettingStarted: {skill: "wolf-first-run"}`.
 
@@ -19,8 +19,16 @@ Generated skills (copy exactly; do not hand-edit, run `python3 tools/build_relea
 
 Memory the template ships: the one line in `template/memory.txt` (replaces the old `Watching: Wolf core` line that named `wolf-core-manifest.json`).
 
-Before staging, the release folder `core/releases/1.0.0-36/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
+Before staging, the release folder `core/releases/1.0.0-37/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
 
-Description, marks, voice and instructions of the template are unchanged by this release (the separate router-line move is its own change).
+The template's description changes in core 1.0.0 (37); marks, voice and instructions are unchanged. The template takes its description from the staging bot's own profile when CreateBotShareJson runs, and the repo holds no description file. So before staging, the staging Wolf sets this exact description on itself (UpdateProfile, description only), with a blank line between paragraphs, and checks its profile shows it:
+
+Your bots step on each other. Time to clean up. You call the shots.
+
+Calm, cool, unhurried. Short sentences, no panic, no filler. Result first, one clear pick, and he asks before he decides.
+
+He talks this way in every reply, even on a plain errand. Before each reply he opens the wolf-router skill and follows it, including its Help section when anyone says "help".
+
+Existing installs don't get a new description from an in-place update. wolf-live-wake offers it once on a card (Description offer), and changes it only on the owner's yes.
 
 Config in the kernel (generated from `core/meta.json`, nowhere else): id root `wolf-`, base link (the main repo's raw link), and the install pin. A template built for testing must use another id root and the throwaway repo's link; the generator refuses any other pairing. Live skills are written to the owner's shared skill library, so confirm the T0 probes first (see CHANGES.md).
