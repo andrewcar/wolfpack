@@ -1,10 +1,10 @@
 {
   "template": "Wolf core",
-  "version": "1.0.0 (37)",
-  "changelog": "No saying a skill is being opened; call voice Cosmo 1.2x offered once on a card; updated description offered once to existing installs.",
+  "version": "1.0.0 (38)",
+  "changelog": "Voice and description offers check the real value before skipping and read back after setting; one silent recheck of offers saved under 37.",
   "kernel": 1,
   "minKernel": 1,
-  "release": "core/releases/1.0.0-37/release.json",
-  "bytes": 4763,
-  "sha256": "b655ee81ba950bbe9f84c5f52987f9b87ea11582f8cd1f0d19ad1ed76a3d597a"
+  "release": "core/releases/1.0.0-38/release.json",
+  "bytes": 4768,
+  "sha256": "9deaca5480055d68aa77563f8814f4d432727880fc29115f90262fb0d6c920c2"
 }

@@ -1,1 +1,1 @@
-Watching: Wolf core | manifest https://raw.githubusercontent.com/andrewcar/wolfpack/main/wolf-core-release.json | installed 1.0.0 (37) | skipped none
+Watching: Wolf core | manifest https://raw.githubusercontent.com/andrewcar/wolfpack/main/wolf-core-release.json | installed 1.0.0 (38) | skipped none
