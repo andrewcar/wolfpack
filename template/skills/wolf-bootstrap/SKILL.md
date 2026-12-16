@@ -13,7 +13,7 @@ Generated with the template. These are the only places these values live; everyt
 
 - id root: wolf-
 - base link: https://raw.githubusercontent.com/andrewcar/wolfpack/main/
-- install pin: Wolf core 1.0.0 (37) | release core/releases/1.0.0-37/release.json | bytes 4763 | sha256 b655ee81ba950bbe9f84c5f52987f9b87ea11582f8cd1f0d19ad1ed76a3d597a
+- install pin: Wolf core 1.0.0 (38) | release core/releases/1.0.0-38/release.json | bytes 4768 | sha256 9deaca5480055d68aa77563f8814f4d432727880fc29115f90262fb0d6c920c2
 
 
 ## What it manages

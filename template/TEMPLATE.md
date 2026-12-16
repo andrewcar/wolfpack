@@ -1,4 +1,4 @@
-# What goes into the next published template (core 1.0.0 (37))
+# What goes into the next published template (core 1.0.0 (38))
 
 Set the template's getting-started skill to **wolf-first-run**, not wolf-getting-started. The platform only accepts a getting-started skill that is one of the staging bot's own, and the staging Wolf's wolf-getting-started is a locked template copy. So the staging Wolf first saves wolf-first-run as a new skill of his own (UpdateSkill, text from `template/skills/wolf-first-run/SKILL.md`), then calls CreateBotShareJson with all ten skills and `gettingStarted: {skill: "wolf-first-run"}`.
 
@@ -19,9 +19,9 @@ Generated skills (copy exactly; do not hand-edit, run `python3 tools/build_relea
 
 Memory the template ships: the one line in `template/memory.txt` (replaces the old `Watching: Wolf core` line that named `wolf-core-manifest.json`).
 
-Before staging, the release folder `core/releases/1.0.0-37/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
+Before staging, the release folder `core/releases/1.0.0-38/` and `wolf-core-release.json` must be live on the repo's main branch, byte for byte as generated, because a fresh install downloads them on its first wake. Check with `python3 tools/build_release.py --check` and compare the index sha in the pin with the one on main.
 
-The template's description changes in core 1.0.0 (37); marks, voice and instructions are unchanged. The template takes its description from the staging bot's own profile when CreateBotShareJson runs, and the repo holds no description file. So before staging, the staging Wolf sets this exact description on itself (UpdateProfile, description only), with a blank line between paragraphs, and checks its profile shows it:
+The template's description is unchanged from core 1.0.0 (37), the text below; marks, voice and instructions are unchanged too. The template takes its description from the staging bot's own profile when CreateBotShareJson runs, and the repo holds no description file. So before staging, the staging Wolf sets this exact description on itself (UpdateProfile, description only), with a blank line between paragraphs, and checks its profile shows it:
 
 Your bots step on each other. Time to clean up. You call the shots.
 
